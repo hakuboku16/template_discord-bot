@@ -1,6 +1,6 @@
 import logging
 
-from src.core.logger import setup_logger
+from core.logger import setup_logger
 
 
 def main() -> None:

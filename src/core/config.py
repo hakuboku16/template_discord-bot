@@ -1,6 +1,8 @@
 from enum import Enum
 from functools import lru_cache
+from pathlib import Path
 
+from pydantic import BaseModel
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -12,53 +14,62 @@ class AppEnv(str, Enum):
     PRODUCTION = "production"
 
 
+class LogConfig(BaseModel):
+    """ログ関連の設定グループ。"""
+
+    console_level: str | int = "DEBUG"
+    file_level: str | int = "INFO"
+    dir_path: Path | None = Path("logs")
+    file_path: Path = Path("python.log")
+    format: str = (
+        "[%(asctime)s] %(levelname)s: [%(filename)s-%(lineno)d] --> %(message)s"
+    )
+    backup_count: int = 30  # 30日分(約1ヶ月)のログを保持
+
+
 class BaseAppSettings(BaseSettings):
     """アプリ全体で共有する設定の基底クラス。
 
-    環境変数および .env ファイルからログ関連の既定値を読み込む。
+    設定項目はカテゴリごとの BaseModel に集約し、ネストして保持する。
     """
+
+    app_env: AppEnv = AppEnv.DEVELOPMENT
+
+    # ログ設定をグループとして保持
+    log: LogConfig = LogConfig()
+    # 今後DBやAPIなどの設定が増えたら以下のように追加していく
+    # db: DatabaseConfig = DatabaseConfig()
+    # api: ApiConfig = ApiConfig()
 
     model_config = SettingsConfigDict(
         env_file=".env",
         env_file_encoding="utf-8",
         extra="ignore",
+        # 環境変数でネストされた値を上書きするための区切り文字
+        # 例: LOG__LEVEL="DEBUG" と環境変数をセットすると log.level が上書きされる
+        env_nested_delimiter="__",
     )
-
-    app_env: AppEnv = AppEnv.DEVELOPMENT
-    log_level: str = "INFO"
-    log_dir: str = "logs"
-    log_file_name: str = "python.log"
-    log_backup_days: int = 30
 
 
 class DevSettings(BaseAppSettings):
-    """開発環境向けの設定。
+    """開発環境向けの設定。"""
 
-    デバッグ情報を確認できるようログレベルを DEBUG に上書きする。
-    """
-
-    log_level: str = "DEBUG"
+    pass  # noqa: PIE790
 
 
 class TestSettings(BaseAppSettings):
-    """テスト環境向けの設定。
+    """テスト環境向けの設定。"""
 
-    テスト専用のログファイル名と DEBUG レベルを利用する。
-    """
-
-    # クラス名が "Test" で始まるため pytest が誤ってテストクラスとして
-    # 収集しようとするのを抑止する。
+    # クラス名が "Test" で始まるため pytest が誤ってテストクラスとして収集しようとするのを抑止する。
     __test__ = False
 
-    log_level: str = "DEBUG"
-    log_file_name: str = "test.log"
+    log: LogConfig = LogConfig(file_path=Path("test.log"))
 
 
 class ProdSettings(BaseAppSettings):
     """本番環境向けの設定。"""
 
-    # 基底クラスの既定値と同値だが、本番のログレベルを明示するため意図的に再宣言する。
-    log_level: str = "INFO"
+    log: LogConfig = LogConfig(console_level="INFO", file_level="WARNING")
 
 
 _SETTINGS_BY_ENV: dict[AppEnv, type[BaseAppSettings]] = {

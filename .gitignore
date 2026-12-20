@@ -5,4 +5,5 @@ logs/*.log
 logs/*.log.*
 .venv/
 .pytest_cache/
+.coverage
 .mypy_cache/

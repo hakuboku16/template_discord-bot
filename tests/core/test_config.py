@@ -1,7 +1,9 @@
+from pathlib import Path
+
 import pytest
 
-from src.core import config as config_module
-from src.core.config import (
+from core import config as config_module
+from core.config import (
     AppEnv,
     BaseAppSettings,
     DevSettings,
@@ -30,8 +32,8 @@ def test_test_env_returns_test_settings(monkeypatch: pytest.MonkeyPatch) -> None
     s = get_settings()
     assert isinstance(s, TestSettings)
     assert s.app_env is AppEnv.TEST
-    assert s.log_level == "DEBUG"
-    assert s.log_file_name == "test.log"
+    assert s.log.console_level == "DEBUG"
+    assert s.log.file_path == Path("test.log")
 
 
 def test_development_env_returns_dev_settings(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -43,7 +45,7 @@ def test_development_env_returns_dev_settings(monkeypatch: pytest.MonkeyPatch) -
     monkeypatch.setenv("APP_ENV", "development")
     s = get_settings()
     assert isinstance(s, DevSettings)
-    assert s.log_level == "DEBUG"
+    assert s.log.console_level == "DEBUG"
 
 
 def test_production_env_returns_prod_settings(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -55,7 +57,8 @@ def test_production_env_returns_prod_settings(monkeypatch: pytest.MonkeyPatch) -
     monkeypatch.setenv("APP_ENV", "production")
     s = get_settings()
     assert isinstance(s, ProdSettings)
-    assert s.log_level == "INFO"
+    assert s.log.console_level == "INFO"
+    assert s.log.file_level == "WARNING"
 
 
 def test_module_level_settings_is_test_settings() -> None:
@@ -69,5 +72,5 @@ def test_module_level_settings_is_test_settings() -> None:
 def test_base_defaults() -> None:
     """BaseAppSettings のログ関連の既定値が想定どおりであることを確認する。"""
     base = BaseAppSettings(app_env=AppEnv.DEVELOPMENT)
-    assert base.log_dir == "logs"
-    assert base.log_backup_days == 30
+    assert base.log.dir_path == Path("logs")
+    assert base.log.backup_count == 30

@@ -1,7 +1,7 @@
 services:
   app:
     build: .
-    environment:
-      APP_ENV: development
+    env_file: .env
+    restart: unless-stopped
     volumes:
       - ./logs:/app/logs

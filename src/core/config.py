@@ -1,8 +1,9 @@
 from enum import Enum
 from functools import lru_cache
 from pathlib import Path
+from typing import Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -14,17 +15,44 @@ class AppEnv(str, Enum):
     PRODUCTION = "production"
 
 
+LogLevel = Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"]
+
+
 class LogConfig(BaseModel):
     """ログ関連の設定グループ。"""
 
-    console_level: str | int = "DEBUG"
-    file_level: str | int = "INFO"
+    console_level: LogLevel = "DEBUG"
+    file_level: LogLevel = "INFO"
     dir_path: Path | None = Path("logs")
     file_path: Path = Path("python.log")
     format: str = (
         "[%(asctime)s] %(levelname)s: [%(filename)s-%(lineno)d] --> %(message)s"
     )
     backup_count: int = 30  # 30日分(約1ヶ月)のログを保持
+
+
+class ProdLogConfig(LogConfig):
+    """本番環境向けのログ設定。"""
+
+    console_level: LogLevel = "INFO"
+    file_level: LogLevel = "WARNING"
+
+
+class TestLogConfig(LogConfig):
+    """テスト環境向けのログ設定。"""
+
+    # クラス名が "Test" で始まるため pytest が誤ってテストクラスとして収集しようとするのを抑止する。
+    __test__ = False
+
+    file_path: Path = Path("test.log")
+
+
+class DiscordConfig(BaseModel):
+    """Discord bot 関連の設定グループ。"""
+
+    # 空文字を通すと、.env.example をコピーしただけの状態で Discord に接続しにいってしまう
+    token: SecretStr = Field(min_length=1)
+    dev_guild_id: int | None = None
 
 
 class BaseAppSettings(BaseSettings):
@@ -35,7 +63,8 @@ class BaseAppSettings(BaseSettings):
 
     app_env: AppEnv = AppEnv.DEVELOPMENT
 
-    # ログ設定をグループとして保持
+    # 単に必須にすると、未設定時のエラーに token の名前が出ず、原因が分からない
+    discord: DiscordConfig = Field(default_factory=DiscordConfig)
     log: LogConfig = LogConfig()
     # 今後DBやAPIなどの設定が増えたら以下のように追加していく
     # db: DatabaseConfig = DatabaseConfig()
@@ -46,7 +75,7 @@ class BaseAppSettings(BaseSettings):
         env_file_encoding="utf-8",
         extra="ignore",
         # 環境変数でネストされた値を上書きするための区切り文字
-        # 例: LOG__LEVEL="DEBUG" と環境変数をセットすると log.level が上書きされる
+        # 例: LOG__CONSOLE_LEVEL="DEBUG" と環境変数をセットすると log.console_level が上書きされる
         env_nested_delimiter="__",
     )
 
@@ -63,13 +92,13 @@ class TestSettings(BaseAppSettings):
     # クラス名が "Test" で始まるため pytest が誤ってテストクラスとして収集しようとするのを抑止する。
     __test__ = False
 
-    log: LogConfig = LogConfig(file_path=Path("test.log"))
+    log: TestLogConfig = TestLogConfig()
 
 
 class ProdSettings(BaseAppSettings):
     """本番環境向けの設定。"""
 
-    log: LogConfig = LogConfig(console_level="INFO", file_level="WARNING")
+    log: ProdLogConfig = ProdLogConfig()
 
 
 _SETTINGS_BY_ENV: dict[AppEnv, type[BaseAppSettings]] = {
@@ -87,6 +116,9 @@ def get_settings() -> BaseAppSettings:
 
     Returns:
         BaseAppSettings: 実行環境に応じた設定オブジェクト。
+
+    Raises:
+        ValidationError: 必須の環境変数（DISCORD__TOKEN）がない、または値が不正なとき。
     """
     env = BaseAppSettings().app_env
     return _SETTINGS_BY_ENV[env]()

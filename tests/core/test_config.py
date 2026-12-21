@@ -1,6 +1,7 @@
 from pathlib import Path
 
 import pytest
+from pydantic import ValidationError
 
 from core import config as config_module
 from core.config import (
@@ -74,3 +75,65 @@ def test_base_defaults() -> None:
     base = BaseAppSettings(app_env=AppEnv.DEVELOPMENT)
     assert base.log.dir_path == Path("logs")
     assert base.log.backup_count == 30
+
+
+def test_production_nested_override_keeps_other_defaults(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """production で console_level だけ上書きしても file_level が既定値のままであることを確認する。
+
+    Args:
+        monkeypatch (pytest.MonkeyPatch): 環境変数を一時的に差し替えるための pytest フィクスチャ。
+    """
+    monkeypatch.setenv("LOG__CONSOLE_LEVEL", "DEBUG")
+    monkeypatch.delenv("LOG__FILE_LEVEL", raising=False)
+    s = ProdSettings(_env_file=None)
+    assert s.log.console_level == "DEBUG"
+    assert s.log.file_level == "WARNING"
+
+
+def test_invalid_log_level_raises(monkeypatch: pytest.MonkeyPatch) -> None:
+    """存在しないログレベルを指定すると ValidationError になることを確認する。
+
+    Args:
+        monkeypatch (pytest.MonkeyPatch): 環境変数を一時的に差し替えるための pytest フィクスチャ。
+    """
+    monkeypatch.setenv("LOG__CONSOLE_LEVEL", "VERBOSE")
+    with pytest.raises(ValidationError):
+        BaseAppSettings(_env_file=None)
+
+
+def test_missing_token_raises(monkeypatch: pytest.MonkeyPatch) -> None:
+    """DISCORD__TOKEN がないと ValidationError になることを確認する。
+
+    Args:
+        monkeypatch (pytest.MonkeyPatch): 環境変数を一時的に差し替えるための pytest フィクスチャ。
+    """
+    monkeypatch.delenv("DISCORD__TOKEN")
+    monkeypatch.delenv("DISCORD__DEV_GUILD_ID", raising=False)
+    with pytest.raises(ValidationError, match="token"):
+        BaseAppSettings(_env_file=None)
+
+
+def test_empty_token_raises(monkeypatch: pytest.MonkeyPatch) -> None:
+    """DISCORD__TOKEN が空文字のとき ValidationError になることを確認する。
+
+    .env.example をコピーしただけの状態で Discord に接続しにいくのを防ぐ。
+
+    Args:
+        monkeypatch (pytest.MonkeyPatch): 環境変数を一時的に差し替えるための pytest フィクスチャ。
+    """
+    monkeypatch.setenv("DISCORD__TOKEN", "")
+    with pytest.raises(ValidationError, match="token"):
+        BaseAppSettings(_env_file=None)
+
+
+def test_dev_guild_id_defaults_to_none(monkeypatch: pytest.MonkeyPatch) -> None:
+    """dev_guild_id の既定値が None であることを確認する。
+
+    Args:
+        monkeypatch (pytest.MonkeyPatch): 環境変数を一時的に差し替えるための pytest フィクスチャ。
+    """
+    monkeypatch.delenv("DISCORD__DEV_GUILD_ID", raising=False)
+    s = BaseAppSettings(_env_file=None)
+    assert s.discord.dev_guild_id is None

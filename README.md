@@ -1,14 +1,18 @@
 <!-- omit in toc -->
-# Python Project Template
+# Discord Bot Template
 
-Python プロジェクトのテンプレートです。ログ出力・環境別設定の共通基盤を含みます。
+Discord bot のテンプレートです。discord.py によるスラッシュコマンドの土台(`/ping` のサンプル付き)と、ログ出力・環境別設定の共通基盤を含みます。
 
 <!-- omit in toc -->
 ## 目次
 - [開発環境](#開発環境)
+- [フォルダ構成](#フォルダ構成)
 - [セットアップ](#セットアップ)
-- [実行方法](#実行方法)
+- [Discord 側の準備](#discord-側の準備)
 - [環境変数設定](#環境変数設定)
+- [実行方法](#実行方法)
+  - [Docker で起動する場合](#docker-で起動する場合)
+- [スラッシュコマンドの追加](#スラッシュコマンドの追加)
 - [テストの実行](#テストの実行)
 - [開発時の環境切り替え](#開発時の環境切り替え)
 - [補足](#補足)
@@ -22,6 +26,30 @@ Python プロジェクトのテンプレートです。ログ出力・環境別�
 - Windows 11 Home: 25H2
 - [python](https://www.python.org/downloads/): 3.13.4
 - [VSCode](https://code.visualstudio.com/): 1.101.0
+
+
+## フォルダ構成
+
+```text
+.
+├── src/
+│   ├── main.py          # エントリーポイント
+│   ├── bot.py           # Bot 本体(Cog の自動読み込みと同期)
+│   ├── cogs/            # スラッシュコマンド(1ファイル = 1コマンド)
+│   │   └── ping.py
+│   └── core/            # 設定とログの共通基盤
+│       ├── config.py
+│       └── logger.py
+├── tests/
+├── logs/                # ログの出力先
+├── .env.example         # 環境変数の雛形(git で管理する)
+├── Dockerfile
+├── docker-compose.yml
+├── requirements.txt     # 実行用パッケージ
+└── requirements-dev.txt # 開発用パッケージ(テスト用を含む)
+```
+
+Cog とは、discord.py でコマンドなどの機能をひとまとめにするクラスです。このテンプレートでは、1ファイルに1つの Cog と1つのスラッシュコマンドを置きます。
 
 
 ## セットアップ
@@ -52,15 +80,20 @@ pip install -r requirements-dev.txt
 pip install -r requirements.txt
 ```
 
-## 実行方法
+## Discord 側の準備
 
-```bash
-# 仮想環境の有効化
-.venv\Scripts\activate
+bot を動かすには、Discord 側でアプリ(bot のアカウント)を作り、トークンを取得してサーバーに招待する必要があります。画面の表示は変更されることがあるため、細かい文言は [Discord Developer Portal](https://discord.com/developers/applications) 上で確認してください。
 
-# プログラム実行
-python src/main.py
-```
+1. Developer Portal で「New Application」からアプリを作成する。
+2. 「Bot」の設定画面でトークンを取得する(「Reset Token」で表示される)。
+3. 「OAuth2」の URL Generator で、スコープに `bot` と `applications.commands` を選んで招待 URL を作る。
+4. 招待 URL をブラウザで開き、bot を参加させたいサーバーに招待する。
+
+トークンは bot を操作できてしまう秘密情報です。`.env` にだけ書き、他人に見せたりコードに書き込んだりしないでください。git で管理するのは `.env.example` だけです。
+
+**開発用ギルド ID の取り方**  
+ギルドとは Discord のサーバーのことです。Discord のユーザー設定で開発者モードを有効にし、サーバーのアイコンを右クリックして「サーバー ID をコピー」を選ぶと取得できます。
+
 
 ## 環境変数設定
 
@@ -71,9 +104,51 @@ copy .env.example .env
 ```
 
 項目は以下の通りです。  
-| 変数        | 説明                                     |
-| :---------- | :--------------------------------------- |
-| APP_ENV     | 実行環境 (development, production, test) |
+| 変数                  | 必須 | 説明                                                                 |
+| :-------------------- | :--- | :------------------------------------------------------------------- |
+| APP_ENV               | 任意 | 実行環境 (development, production, test)。未設定なら development     |
+| DISCORD__TOKEN        | 必須 | bot のトークン                                                       |
+| DISCORD__DEV_GUILD_ID | 任意 | 開発用ギルドの ID。設定するとそのギルドだけにコマンドを同期します     |
+
+同期とは、コードに書いたスラッシュコマンドの定義を Discord に反映する処理で、bot の起動時に自動で行われます。`DISCORD__DEV_GUILD_ID` を設定するとそのギルドだけに同期し(ほぼ即時に反映されます)、設定しなければ bot が参加している全サーバーに同期します(反映に時間がかかることがあります)。
+
+`.env` は起動時のカレントディレクトリから読み込まれます。以降のコマンドは、すべてリポジトリ直下で実行してください。
+
+## 実行方法
+
+```bash
+# 仮想環境の有効化
+.venv\Scripts\activate
+
+# プログラム実行
+python src/main.py
+```
+
+起動後、bot を招待したサーバーで `/ping` を実行すると `Pong! 12ms` のように応答が返ります。コマンドが表示されない場合は、同期が終わるまで少し待ってから Discord を再読み込みしてください。
+
+起動時に `PyNaCl` と `davey` がないという警告が出ますが、音声機能を使わなければ問題ありません。
+
+### Docker で起動する場合
+
+`.env` を作成したうえで、次のコマンドを実行します。`docker-compose.yml` が `.env` を読み込むため、`.env` がないとエラーになります。
+
+```bash
+docker compose up -d --build
+```
+
+`src/` はイメージにコピーされるため、コードを変更したときも同じコマンドでビルドし直してください。bot が停止した場合は自動で再起動されます。ログは `logs/` に出力されます。
+
+## スラッシュコマンドの追加
+
+1. `src/cogs/ping.py` をコピーして `src/cogs/<コマンド名>.py` を作る。ファイル名はコマンド名にそろえる。
+2. クラス名 `Ping` を書き換える。ファイル末尾の `setup()` の中にも同じ名前があるので、両方とも変える。
+3. `@app_commands.command` の `name` と `description`、メソッド名、処理の内容を書き換える。
+4. bot を再起動する。追加したファイルは自動的に読み込まれ、同期される。
+
+クラス名が他のコマンドと重複していると、起動時に `Cog named 'Ping' already loaded` というエラーになります。`_` で始まるファイルは読み込まれません。
+
+**注意**  
+1つの bot アプリを本番(全サーバーへの同期)と開発(ギルドへの同期)の両方で使うと、開発用ギルドではコマンドが2重に表示されます。開発用には、本番とは別の bot アプリを作成することを勧めます。
 
 ## テストの実行
 
@@ -84,7 +159,7 @@ pytest を使用してテストを実行します。
 pytest
 
 # 特定のテストファイルのみ実行
-pytest tests/test_config.py
+pytest tests/core/test_config.py
 ```
 
 ## 開発時の環境切り替え
@@ -156,10 +231,4 @@ Set-ExecutionPolicy -ExecutionPolicy RemoteSigned -Scope CurrentUser
 ```
 と打ち、実行ポリシーの変更を行ってください。
 
-作成した仮想環境をvscode内で設定するには、下記手順で進めてください。
-
-1. Ctrl + Shift + P でコマンドを表示させ、検索ボックスに "python: select interpreter" と入力して選択する。
-2. 「インタープリター パスを入力…」を選択する。
-3. ./venv/<仮想環境名> の絶対パスを入力。
-
-正常であれば、インタープリタの選択の候補に、<仮想環境名> の名前で追加されます。
+`.vscode/settings.json` で `.venv` を指定しているため、リポジトリ直下に `.venv` を作成すれば、VSCode が自動でそのインタープリターを使います。別の名前の仮想環境を使う場合は、Ctrl + Shift + P で "python: select interpreter" を選択し、その仮想環境の `Scripts\python.exe` を指定してください。

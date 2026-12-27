@@ -2,6 +2,11 @@ services:
   app:
     build: .
     env_file: .env
+    environment:
+      # 未設定だとコンテナは UTC になり、ログの時刻と日付の切り替え(0時)が日本時間とずれる
+      TZ: Asia/Tokyo
     restart: unless-stopped
+    # discord.py は SIGTERM を処理しないため、Ctrl+C と同じ SIGINT で止めて終了処理を走らせる
+    stop_signal: SIGINT
     volumes:
       - ./logs:/app/logs

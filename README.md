@@ -57,8 +57,13 @@ Cog とは、discord.py でコマンドなどの機能をひとまとめにす�
 **1. プロジェクトフォルダをコピー**
 ```bash
 # コピー先のフォルダに移動しておく
-git clone <gitのURL>
+git clone <テンプレートのURL> <プロジェクト名>
+cd <プロジェクト名>
+
+# push 先がテンプレートのままなので外す
+git remote remove origin
 ```
+自分のリポジトリを作ったら、`git remote add origin <自分のリポジトリのURL>` で push 先を登録してください。
 
 **2. 仮想環境の作成**
 ```bash
@@ -136,7 +141,11 @@ python src/main.py
 docker compose up -d --build
 ```
 
-`src/` はイメージにコピーされるため、コードを変更したときも同じコマンドでビルドし直してください。bot が停止した場合は自動で再起動されます。ログは `logs/` に出力されます。
+`src/` はイメージにコピーされるため、コードを変更したときも同じコマンドでビルドし直してください。bot が停止した場合は自動で再起動されます。ログは `logs/` に出力され、時刻は `docker-compose.yml` の `TZ` で日本時間にしています。
+
+常時稼働させる場合は、`.env` を次のようにしてください。`.env.example` をコピーしたままだと、開発用の設定(コンソールに DEBUG ログを出す)で動きます。
+- `APP_ENV` を `production` にする。
+- `DISCORD__DEV_GUILD_ID` を消すかコメントアウトする。設定したままだと、そのギルドにしかコマンドが同期されません。
 
 ## スラッシュコマンドの追加
 
@@ -169,7 +178,12 @@ pytest tests/core/test_config.py
 ```powershell
 $env:APP_ENV='test'; python src/main.py
 $env:APP_ENV='production'; python src/main.py
+
+# 切り替えを解除して、.env の値に戻す
+Remove-Item Env:APP_ENV
 ```
+
+`$env:` で設定した値はターミナルを閉じるまで残り、`.env` の値より優先されます。切り替えが終わったら `Remove-Item` で解除してください。
 
 
 ## 補足

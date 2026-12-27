@@ -2,11 +2,14 @@ import logging
 import pkgutil
 
 import discord
+from discord import app_commands
 from discord.ext import commands
 
 import cogs
 
 logger = logging.getLogger(__name__)
+
+ERROR_MESSAGE = "エラーが発生しました。時間をおいて再度お試しください。"
 
 
 def find_extensions() -> list[str]:
@@ -22,6 +25,29 @@ def find_extensions() -> list[str]:
     ]
 
 
+class BotCommandTree(app_commands.CommandTree):
+    """コマンドが失敗したことを、実行したユーザーに知らせる CommandTree。"""
+
+    async def on_error(
+        self, interaction: discord.Interaction, error: app_commands.AppCommandError
+    ) -> None:
+        """エラーをログに出し、実行したユーザーにだけ見えるメッセージで失敗を伝える。
+
+        Args:
+            interaction (discord.Interaction): 失敗したコマンドのインタラクション。
+            error (app_commands.AppCommandError): コマンドで発生した例外。
+        """
+        await super().on_error(interaction, error)
+        try:
+            if interaction.response.is_done():
+                await interaction.followup.send(ERROR_MESSAGE, ephemeral=True)
+            else:
+                await interaction.response.send_message(ERROR_MESSAGE, ephemeral=True)
+        except discord.HTTPException:
+            # 応答期限切れなどで送れないことがある。元のエラーは記録済みのため、ここで止める
+            logger.warning("failed to send error message", exc_info=True)
+
+
 class Bot(commands.Bot):
     """スラッシュコマンドを cogs から自動で読み込む Discord bot。"""
 
@@ -34,6 +60,7 @@ class Bot(commands.Bot):
         super().__init__(
             command_prefix=commands.when_mentioned,
             intents=discord.Intents.default(),
+            tree_cls=BotCommandTree,
         )
         self.dev_guild_id = dev_guild_id
 

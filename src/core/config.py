@@ -74,6 +74,8 @@ class BaseAppSettings(BaseSettings):
         env_file=".env",
         env_file_encoding="utf-8",
         extra="ignore",
+        # 既定では、必須項目が欠けたときのエラーにグループ全体の入力値が出て、トークンが漏れる
+        hide_input_in_errors=True,
         # 環境変数でネストされた値を上書きするための区切り文字
         # 例: LOG__CONSOLE_LEVEL="DEBUG" と環境変数をセットすると log.console_level が上書きされる
         env_nested_delimiter="__",

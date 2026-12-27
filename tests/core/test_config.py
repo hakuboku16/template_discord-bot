@@ -1,13 +1,14 @@
 from pathlib import Path
 
 import pytest
-from pydantic import ValidationError
+from pydantic import Field, ValidationError
 
 from core import config as config_module
 from core.config import (
     AppEnv,
     BaseAppSettings,
     DevSettings,
+    DiscordConfig,
     ProdSettings,
     TestSettings,
     get_settings,
@@ -15,11 +16,17 @@ from core.config import (
 
 
 @pytest.fixture(autouse=True)
-def _clear_settings_cache() -> None:
-    """各テストの実行前に get_settings の lru_cache をクリアする。
+def _isolate_settings(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """各テストを開発者の .env と get_settings のキャッシュから切り離す。
 
-    APP_ENV の切り替えがキャッシュに阻まれて反映されない事象を防ぐために使用する。
+    .env はカレントディレクトリから読まれるため、.env のない一時ディレクトリに移動する。
+    キャッシュをクリアしないと、APP_ENV の切り替えが反映されない。
+
+    Args:
+        monkeypatch (pytest.MonkeyPatch): カレントディレクトリを一時的に移動するための pytest フィクスチャ。
+        tmp_path (Path): テストごとの一時ディレクトリ。
     """
+    monkeypatch.chdir(tmp_path)
     get_settings.cache_clear()
 
 
@@ -126,6 +133,31 @@ def test_empty_token_raises(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("DISCORD__TOKEN", "")
     with pytest.raises(ValidationError, match="token"):
         BaseAppSettings(_env_file=None)
+
+
+def test_validation_error_does_not_show_token(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Discord の設定に不備があっても、エラーメッセージにトークンが含まれないことを確認する。
+
+    必須項目が欠けたときの missing エラーは、既定ではグループ全体の入力値を表示する。
+
+    Args:
+        monkeypatch (pytest.MonkeyPatch): 環境変数を一時的に差し替えるための pytest フィクスチャ。
+    """
+
+    class DiscordConfigWithChannel(DiscordConfig):
+        """必須項目を追加した Discord 設定。"""
+
+        channel_id: int
+
+    class SettingsWithChannel(BaseAppSettings):
+        """必須項目が増えた Discord 設定を持つ設定。"""
+
+        discord: DiscordConfigWithChannel = Field(default_factory=DiscordConfigWithChannel)
+
+    monkeypatch.setenv("DISCORD__TOKEN", "secret-token-value")
+    with pytest.raises(ValidationError, match="channel_id") as exc_info:
+        SettingsWithChannel(_env_file=None)
+    assert "secret-token-value" not in str(exc_info.value)
 
 
 def test_dev_guild_id_defaults_to_none(monkeypatch: pytest.MonkeyPatch) -> None:

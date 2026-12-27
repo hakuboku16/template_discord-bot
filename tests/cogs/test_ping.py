@@ -1,6 +1,7 @@
 from unittest.mock import AsyncMock, MagicMock
 
-from cogs.ping import Ping
+from bot import Bot
+from cogs.ping import Ping, setup
 
 
 async def test_ping_responds_with_latency_in_ms() -> None:
@@ -14,3 +15,12 @@ async def test_ping_responds_with_latency_in_ms() -> None:
     await cog.ping.callback(cog, interaction)
 
     interaction.response.send_message.assert_awaited_once_with("Pong! 12ms")
+
+
+async def test_setup_registers_ping_command() -> None:
+    """拡張として読み込んだとき、/ping が登録されることを確認する。"""
+    bot = Bot(dev_guild_id=None)
+
+    await setup(bot)
+
+    assert bot.tree.get_command("ping") is not None

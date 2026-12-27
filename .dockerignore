@@ -2,8 +2,8 @@
 .git/
 .venv/
 logs/
-__pycache__/
-*.py[cod]
+**/__pycache__
+**/*.py[cod]
 .pytest_cache/
 .mypy_cache/
 docs/

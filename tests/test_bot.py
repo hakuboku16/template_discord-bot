@@ -1,9 +1,52 @@
+import sys
+from collections.abc import Iterator
+from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock
 
 import discord
 import pytest
+from discord import app_commands
 
+import cogs
 from bot import Bot, find_extensions
+
+_SAMPLE_COG = """
+import discord
+from discord import app_commands
+from discord.ext import commands
+
+
+class Sample(commands.Cog):
+    @app_commands.command(name="sample", description="sample")
+    async def sample(self, interaction: discord.Interaction) -> None:
+        await interaction.response.send_message("ok")
+
+
+async def setup(bot: commands.Bot) -> None:
+    await bot.add_cog(Sample())
+"""
+
+
+@pytest.fixture
+def cogs_dir(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[Path]:
+    """cogs パッケージの探索先を空の一時ディレクトリに差し替える。
+
+    同梱のサンプル(ping)を消してもテストが壊れないよう、cog はテスト自身が置く。
+
+    Args:
+        monkeypatch (pytest.MonkeyPatch): cogs.__path__ を差し替えるための pytest フィクスチャ。
+        tmp_path (Path): テストごとの一時ディレクトリ。
+
+    Returns:
+        Iterator[Path]: cog を置く一時ディレクトリ。
+    """
+    monkeypatch.setattr(cogs, "__path__", [str(tmp_path)])
+    modules_before = set(sys.modules)
+    yield tmp_path
+    # sys.modules に残ると、同じ名前の cog を別のテストで読み込むときに古いものが使われる
+    for name in set(sys.modules) - modules_before:
+        if name.startswith("cogs."):
+            del sys.modules[name]
 
 
 def _make_bot_with_mock_tree(
@@ -25,9 +68,33 @@ def _make_bot_with_mock_tree(
     return Bot(dev_guild_id=dev_guild_id), tree
 
 
-def test_find_extensions_includes_ping() -> None:
-    """cogs 配下のモジュールが拡張として列挙されることを確認する。"""
-    assert "cogs.ping" in find_extensions()
+def _make_interaction(*, response_done: bool) -> MagicMock:
+    """エラー通知の送り先として使う Interaction のモックを作る。
+
+    Args:
+        response_done (bool): すでに応答済み(defer や send_message の後)かどうか。
+
+    Returns:
+        MagicMock: response と followup の送信をモックにした Interaction。
+    """
+    interaction = MagicMock()
+    interaction.command = None
+    interaction.response.is_done.return_value = response_done
+    interaction.response.send_message = AsyncMock()
+    interaction.followup.send = AsyncMock()
+    return interaction
+
+
+def test_find_extensions_skips_underscore_modules(cogs_dir: Path) -> None:
+    """cogs 配下のモジュールのうち、"_" で始まるもの以外が列挙されることを確認する。
+
+    Args:
+        cogs_dir (Path): cog を置く一時ディレクトリ。
+    """
+    (cogs_dir / "sample.py").write_text(_SAMPLE_COG, encoding="utf-8")
+    (cogs_dir / "_helper.py").write_text("", encoding="utf-8")
+
+    assert find_extensions() == ["cogs.sample"]
 
 
 async def test_sync_commands_to_dev_guild(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -60,12 +127,55 @@ async def test_sync_commands_globally(monkeypatch: pytest.MonkeyPatch) -> None:
     tree.sync.assert_awaited_once_with()
 
 
-async def test_setup_hook_registers_and_syncs_commands() -> None:
-    """setup_hook で /ping が登録され、同期まで行われることを確認する。"""
+async def test_setup_hook_registers_and_syncs_commands(cogs_dir: Path) -> None:
+    """setup_hook で cogs 配下のコマンドが登録され、同期まで行われることを確認する。
+
+    Args:
+        cogs_dir (Path): cog を置く一時ディレクトリ。
+    """
+    (cogs_dir / "sample.py").write_text(_SAMPLE_COG, encoding="utf-8")
     bot = Bot(dev_guild_id=None)
     bot.tree.sync = AsyncMock(return_value=[])
 
     await bot.setup_hook()
 
-    assert bot.tree.get_command("ping") is not None
+    assert bot.tree.get_command("sample") is not None
     bot.tree.sync.assert_awaited_once_with()
+
+
+async def test_on_error_notifies_user_with_ephemeral_message() -> None:
+    """未応答のコマンドが失敗したとき、本人にだけ見えるメッセージで知らせることを確認する。"""
+    bot = Bot(dev_guild_id=None)
+    interaction = _make_interaction(response_done=False)
+
+    await bot.tree.on_error(interaction, app_commands.AppCommandError("boom"))
+
+    interaction.response.send_message.assert_awaited_once()
+    assert interaction.response.send_message.call_args.kwargs["ephemeral"] is True
+    interaction.followup.send.assert_not_awaited()
+
+
+async def test_on_error_uses_followup_after_response() -> None:
+    """応答済みのコマンドが失敗したとき、followup で知らせることを確認する。
+
+    応答済みの interaction に send_message すると InteractionResponded になるため。
+    """
+    bot = Bot(dev_guild_id=None)
+    interaction = _make_interaction(response_done=True)
+
+    await bot.tree.on_error(interaction, app_commands.AppCommandError("boom"))
+
+    interaction.followup.send.assert_awaited_once()
+    assert interaction.followup.send.call_args.kwargs["ephemeral"] is True
+    interaction.response.send_message.assert_not_awaited()
+
+
+async def test_on_error_ignores_failure_to_notify() -> None:
+    """応答期限切れなどで通知を送れなくても、例外を外に出さないことを確認する。"""
+    bot = Bot(dev_guild_id=None)
+    interaction = _make_interaction(response_done=False)
+    interaction.response.send_message.side_effect = discord.NotFound(
+        MagicMock(status=404, reason="Not Found"), "Unknown interaction"
+    )
+
+    await bot.tree.on_error(interaction, app_commands.AppCommandError("boom"))

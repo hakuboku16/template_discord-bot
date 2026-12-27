@@ -10,3 +10,9 @@ services:
     stop_signal: SIGINT
     volumes:
       - ./logs:/app/logs
+    # Docker 既定の json-file はログを消さないため、常時稼働でディスクを使い続ける
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"

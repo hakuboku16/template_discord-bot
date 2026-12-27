@@ -13,7 +13,7 @@ def main() -> None:
     Raises:
         discord.LoginFailure: トークンが不正なとき。
     """
-    setup_logger()
+    setup_logger(settings.log)
     logger = logging.getLogger(__name__)
     logger.info("application started")
 

@@ -1,5 +1,4 @@
 from enum import Enum
-from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
@@ -111,11 +110,10 @@ _SETTINGS_BY_ENV: dict[AppEnv, type[BaseAppSettings]] = {
 }
 
 
-@lru_cache
-def get_settings() -> BaseAppSettings:
-    """現在の APP_ENV に対応する設定インスタンスを返す。
+def load_settings() -> BaseAppSettings:
+    """現在の APP_ENV に対応する設定を読み込む。
 
-    結果は lru_cache によりキャッシュされ、プロセス内で同一インスタンスを返す。
+    呼ぶたびに環境変数と .env を読み込み直す。アプリからはモジュール変数 settings を使う。
 
     Returns:
         BaseAppSettings: 実行環境に応じた設定オブジェクト。
@@ -127,4 +125,4 @@ def get_settings() -> BaseAppSettings:
     return _SETTINGS_BY_ENV[env]()
 
 
-settings = get_settings()
+settings = load_settings()

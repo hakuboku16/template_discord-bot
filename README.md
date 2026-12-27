@@ -141,7 +141,7 @@ python src/main.py
 docker compose up -d --build
 ```
 
-`src/` はイメージにコピーされるため、コードを変更したときも同じコマンドでビルドし直してください。bot が停止した場合は自動で再起動されます。ログは `logs/` に出力され、時刻は `docker-compose.yml` の `TZ` で日本時間にしています。
+`src/` はイメージにコピーされるため、コードを変更したときも同じコマンドでビルドし直してください。bot が停止した場合は自動で再起動されます。ログは `logs/` に出力され、時刻は `docker-compose.yml` の `TZ` で日本時間にしています。`docker compose logs` で見られるログは、10MB × 3 ファイルまで保持します。
 
 常時稼働させる場合は、`.env` を次のようにしてください。`.env.example` をコピーしたままだと、開発用の設定(コンソールに DEBUG ログを出す)で動きます。
 - `APP_ENV` を `production` にする。

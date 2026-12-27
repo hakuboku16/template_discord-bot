@@ -1,4 +1,5 @@
 import logging
+import math
 import pkgutil
 
 import discord
@@ -10,6 +11,11 @@ import cogs
 logger = logging.getLogger(__name__)
 
 ERROR_MESSAGE = "エラーが発生しました。時間をおいて再度お試しください。"
+CHECK_FAILURE_MESSAGE = "このコマンドを実行する条件を満たしていません。"
+MISSING_PERMISSION_MESSAGE = "このコマンドを実行する権限がありません。"
+BOT_MISSING_PERMISSION_MESSAGE = (
+    "bot に必要な権限がありません。サーバーの管理者にお問い合わせください。"
+)
 
 
 def find_extensions() -> list[str]:
@@ -25,6 +31,34 @@ def find_extensions() -> list[str]:
     ]
 
 
+def error_message_for(error: app_commands.AppCommandError) -> str:
+    """コマンドが失敗したとき、実行したユーザーに返すメッセージを例外の種類から決める。
+
+    Args:
+        error (app_commands.AppCommandError): コマンドで発生した例外。
+
+    Returns:
+        str: ユーザーに返すメッセージ。
+    """
+    # 以下の例外はどれも CheckFailure のサブクラスのため、CheckFailure より先に判定する
+    if isinstance(error, app_commands.CommandOnCooldown):
+        return f"クールダウン中です。{math.ceil(error.retry_after)}秒後に再度お試しください。"
+    if isinstance(error, app_commands.BotMissingPermissions):
+        return BOT_MISSING_PERMISSION_MESSAGE
+    if isinstance(
+        error,
+        (
+            app_commands.MissingPermissions,
+            app_commands.MissingRole,
+            app_commands.MissingAnyRole,
+        ),
+    ):
+        return MISSING_PERMISSION_MESSAGE
+    if isinstance(error, app_commands.CheckFailure):
+        return CHECK_FAILURE_MESSAGE
+    return ERROR_MESSAGE
+
+
 class BotCommandTree(app_commands.CommandTree):
     """コマンドが失敗したことを、実行したユーザーに知らせる CommandTree。"""
 
@@ -33,18 +67,23 @@ class BotCommandTree(app_commands.CommandTree):
     ) -> None:
         """エラーをログに出し、実行したユーザーにだけ見えるメッセージで失敗を伝える。
 
+        権限チェックやクールダウンで止められたときは、ログに出さずに理由だけを伝える。
+
         Args:
             interaction (discord.Interaction): 失敗したコマンドのインタラクション。
             error (app_commands.AppCommandError): コマンドで発生した例外。
         """
-        await super().on_error(interaction, error)
+        # チェックで止められたのは利用者の操作によるもので、bot の不具合ではないため記録しない
+        if not isinstance(error, app_commands.CheckFailure):
+            await super().on_error(interaction, error)
+        message = error_message_for(error)
         try:
             if interaction.response.is_done():
-                await interaction.followup.send(ERROR_MESSAGE, ephemeral=True)
+                await interaction.followup.send(message, ephemeral=True)
             else:
-                await interaction.response.send_message(ERROR_MESSAGE, ephemeral=True)
+                await interaction.response.send_message(message, ephemeral=True)
         except discord.HTTPException:
-            # 応答期限切れなどで送れないことがある。元のエラーは記録済みのため、ここで止める
+            # 応答期限切れなどで送れないことがある。元のエラーは記録済みか記録不要のため、ここで止める
             logger.warning("failed to send error message", exc_info=True)
 
 

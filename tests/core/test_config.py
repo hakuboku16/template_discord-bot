@@ -11,23 +11,21 @@ from core.config import (
     DiscordConfig,
     ProdSettings,
     TestSettings,
-    get_settings,
+    load_settings,
 )
 
 
 @pytest.fixture(autouse=True)
 def _isolate_settings(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    """各テストを開発者の .env と get_settings のキャッシュから切り離す。
+    """各テストを開発者の .env から切り離す。
 
     .env はカレントディレクトリから読まれるため、.env のない一時ディレクトリに移動する。
-    キャッシュをクリアしないと、APP_ENV の切り替えが反映されない。
 
     Args:
         monkeypatch (pytest.MonkeyPatch): カレントディレクトリを一時的に移動するための pytest フィクスチャ。
         tmp_path (Path): テストごとの一時ディレクトリ。
     """
     monkeypatch.chdir(tmp_path)
-    get_settings.cache_clear()
 
 
 def test_test_env_returns_test_settings(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -37,7 +35,7 @@ def test_test_env_returns_test_settings(monkeypatch: pytest.MonkeyPatch) -> None
         monkeypatch (pytest.MonkeyPatch): 環境変数を一時的に差し替えるための pytest フィクスチャ。
     """
     monkeypatch.setenv("APP_ENV", "test")
-    s = get_settings()
+    s = load_settings()
     assert isinstance(s, TestSettings)
     assert s.app_env is AppEnv.TEST
     assert s.log.console_level == "DEBUG"
@@ -51,7 +49,7 @@ def test_development_env_returns_dev_settings(monkeypatch: pytest.MonkeyPatch) -
         monkeypatch (pytest.MonkeyPatch): 環境変数を一時的に差し替えるための pytest フィクスチャ。
     """
     monkeypatch.setenv("APP_ENV", "development")
-    s = get_settings()
+    s = load_settings()
     assert isinstance(s, DevSettings)
     assert s.log.console_level == "DEBUG"
 
@@ -63,7 +61,7 @@ def test_production_env_returns_prod_settings(monkeypatch: pytest.MonkeyPatch) -
         monkeypatch (pytest.MonkeyPatch): 環境変数を一時的に差し替えるための pytest フィクスチャ。
     """
     monkeypatch.setenv("APP_ENV", "production")
-    s = get_settings()
+    s = load_settings()
     assert isinstance(s, ProdSettings)
     assert s.log.console_level == "INFO"
     assert s.log.file_level == "WARNING"

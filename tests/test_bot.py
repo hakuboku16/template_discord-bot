@@ -1,3 +1,4 @@
+import logging
 import sys
 from collections.abc import Iterator
 from pathlib import Path
@@ -8,7 +9,14 @@ import pytest
 from discord import app_commands
 
 import cogs
-from bot import Bot, find_extensions
+from bot import (
+    BOT_MISSING_PERMISSION_MESSAGE,
+    CHECK_FAILURE_MESSAGE,
+    MISSING_PERMISSION_MESSAGE,
+    Bot,
+    error_message_for,
+    find_extensions,
+)
 
 _SAMPLE_COG = """
 import discord
@@ -179,3 +187,74 @@ async def test_on_error_ignores_failure_to_notify() -> None:
     )
 
     await bot.tree.on_error(interaction, app_commands.AppCommandError("boom"))
+
+
+async def test_on_error_tells_cooldown_seconds_without_error_log(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """クールダウン中のとき、残り秒数を本人にだけ知らせ、ERROR ログを出さないことを確認する。
+
+    Args:
+        caplog (pytest.LogCaptureFixture): 出力されたログを確かめるための pytest フィクスチャ。
+    """
+    bot = Bot(dev_guild_id=None)
+    interaction = _make_interaction(response_done=False)
+    error = app_commands.CommandOnCooldown(app_commands.Cooldown(1, 10), retry_after=2.3)
+
+    await bot.tree.on_error(interaction, error)
+
+    send_message = interaction.response.send_message
+    assert "3秒後" in send_message.call_args.args[0]
+    assert send_message.call_args.kwargs["ephemeral"] is True
+    assert not [record for record in caplog.records if record.levelno >= logging.ERROR]
+
+
+async def test_on_error_tells_check_failure_without_error_log(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """チェックで止められたとき、条件を満たしていないことを本人にだけ知らせ、ERROR ログを出さないことを確認する。
+
+    Args:
+        caplog (pytest.LogCaptureFixture): 出力されたログを確かめるための pytest フィクスチャ。
+    """
+    bot = Bot(dev_guild_id=None)
+    interaction = _make_interaction(response_done=False)
+
+    await bot.tree.on_error(interaction, app_commands.CheckFailure("check failed"))
+
+    interaction.response.send_message.assert_awaited_once_with(
+        CHECK_FAILURE_MESSAGE, ephemeral=True
+    )
+    assert not [record for record in caplog.records if record.levelno >= logging.ERROR]
+
+
+@pytest.mark.parametrize(
+    ("error", "expected"),
+    [
+        (app_commands.MissingPermissions(["manage_messages"]), MISSING_PERMISSION_MESSAGE),
+        (app_commands.MissingRole("Admin"), MISSING_PERMISSION_MESSAGE),
+        (app_commands.MissingAnyRole(["Admin", "Moderator"]), MISSING_PERMISSION_MESSAGE),
+        (
+            app_commands.BotMissingPermissions(["manage_messages"]),
+            BOT_MISSING_PERMISSION_MESSAGE,
+        ),
+        (app_commands.CheckFailure("check failed"), CHECK_FAILURE_MESSAGE),
+    ],
+    ids=[
+        "missing_permissions",
+        "missing_role",
+        "missing_any_role",
+        "bot_missing_permissions",
+        "other_check_failure",
+    ],
+)
+def test_error_message_for_check_failures(
+    error: app_commands.CheckFailure, expected: str
+) -> None:
+    """チェックで止められたとき、原因が実行者の権限やロールか、bot の権限か、それ以外かでメッセージが分かれることを確認する。
+
+    Args:
+        error (app_commands.CheckFailure): チェックで発生した例外。
+        expected (str): ユーザーに返すはずのメッセージ。
+    """
+    assert error_message_for(error) == expected

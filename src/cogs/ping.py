@@ -21,7 +21,9 @@ class Ping(commands.Cog):
         Args:
             interaction (discord.Interaction): コマンド実行時のインタラクション。
         """
-        await interaction.response.send_message(f"Pong! {round(self.bot.latency * 1000)}ms")
+        await interaction.response.send_message(
+            f"Pong! {round(self.bot.latency * 1000)}ms"
+        )
 
 
 async def setup(bot: commands.Bot) -> None:

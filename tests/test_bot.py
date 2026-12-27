@@ -199,7 +199,9 @@ async def test_on_error_tells_cooldown_seconds_without_error_log(
     """
     bot = Bot(dev_guild_id=None)
     interaction = _make_interaction(response_done=False)
-    error = app_commands.CommandOnCooldown(app_commands.Cooldown(1, 10), retry_after=2.3)
+    error = app_commands.CommandOnCooldown(
+        app_commands.Cooldown(1, 10), retry_after=2.3
+    )
 
     await bot.tree.on_error(interaction, error)
 
@@ -231,9 +233,15 @@ async def test_on_error_tells_check_failure_without_error_log(
 @pytest.mark.parametrize(
     ("error", "expected"),
     [
-        (app_commands.MissingPermissions(["manage_messages"]), MISSING_PERMISSION_MESSAGE),
+        (
+            app_commands.MissingPermissions(["manage_messages"]),
+            MISSING_PERMISSION_MESSAGE,
+        ),
         (app_commands.MissingRole("Admin"), MISSING_PERMISSION_MESSAGE),
-        (app_commands.MissingAnyRole(["Admin", "Moderator"]), MISSING_PERMISSION_MESSAGE),
+        (
+            app_commands.MissingAnyRole(["Admin", "Moderator"]),
+            MISSING_PERMISSION_MESSAGE,
+        ),
         (
             app_commands.BotMissingPermissions(["manage_messages"]),
             BOT_MISSING_PERMISSION_MESSAGE,

@@ -64,7 +64,9 @@ class BaseAppSettings(BaseSettings):
 
     # 単に必須にすると、未設定時のエラーに token の名前が出ず、原因が分からない
     # default_factory=DiscordConfig と書くと、型チェッカーが token の渡し忘れとみなす
-    discord: DiscordConfig = Field(default_factory=lambda: DiscordConfig.model_validate({}))
+    discord: DiscordConfig = Field(
+        default_factory=lambda: DiscordConfig.model_validate({})
+    )
     log: LogConfig = LogConfig()
     # 今後DBやAPIなどの設定が増えたら以下のように追加していく
     # db: DatabaseConfig = DatabaseConfig()
@@ -84,8 +86,6 @@ class BaseAppSettings(BaseSettings):
 
 class DevSettings(BaseAppSettings):
     """開発環境向けの設定。"""
-
-    pass  # noqa: PIE790
 
 
 class TestSettings(BaseAppSettings):

@@ -12,7 +12,8 @@ async def test_ping_responds_with_latency_in_ms() -> None:
     interaction.response.send_message = AsyncMock()
 
     cog = Ping(bot)
-    await cog.ping.callback(cog, interaction)
+    # callback の型は self ありとなしの形の Union で、self なしの形でも検査されてエラーになる
+    await cog.ping.callback(cog, interaction)  # pyright: ignore[reportCallIssue]
 
     interaction.response.send_message.assert_awaited_once_with("Pong! 12ms")
 

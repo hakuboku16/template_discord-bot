@@ -94,7 +94,7 @@ def test_production_nested_override_keeps_other_defaults(
     """
     monkeypatch.setenv("LOG__CONSOLE_LEVEL", "DEBUG")
     monkeypatch.delenv("LOG__FILE_LEVEL", raising=False)
-    s = ProdSettings(_env_file=None)
+    s = ProdSettings()
     assert s.log.console_level == "DEBUG"
     assert s.log.file_level == "WARNING"
 
@@ -107,7 +107,7 @@ def test_invalid_log_level_raises(monkeypatch: pytest.MonkeyPatch) -> None:
     """
     monkeypatch.setenv("LOG__CONSOLE_LEVEL", "VERBOSE")
     with pytest.raises(ValidationError):
-        BaseAppSettings(_env_file=None)
+        BaseAppSettings()
 
 
 def test_missing_token_raises(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -119,7 +119,7 @@ def test_missing_token_raises(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("DISCORD__TOKEN")
     monkeypatch.delenv("DISCORD__DEV_GUILD_ID", raising=False)
     with pytest.raises(ValidationError, match="token"):
-        BaseAppSettings(_env_file=None)
+        BaseAppSettings()
 
 
 def test_empty_token_raises(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -132,7 +132,7 @@ def test_empty_token_raises(monkeypatch: pytest.MonkeyPatch) -> None:
     """
     monkeypatch.setenv("DISCORD__TOKEN", "")
     with pytest.raises(ValidationError, match="token"):
-        BaseAppSettings(_env_file=None)
+        BaseAppSettings()
 
 
 def test_validation_error_does_not_show_token(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -152,11 +152,13 @@ def test_validation_error_does_not_show_token(monkeypatch: pytest.MonkeyPatch) -
     class SettingsWithChannel(BaseAppSettings):
         """必須項目が増えた Discord 設定を持つ設定。"""
 
-        discord: DiscordConfigWithChannel = Field(default_factory=DiscordConfigWithChannel)
+        discord: DiscordConfigWithChannel = Field(
+            default_factory=lambda: DiscordConfigWithChannel.model_validate({})
+        )
 
     monkeypatch.setenv("DISCORD__TOKEN", "secret-token-value")
     with pytest.raises(ValidationError, match="channel_id") as exc_info:
-        SettingsWithChannel(_env_file=None)
+        SettingsWithChannel()
     assert "secret-token-value" not in str(exc_info.value)
 
 
@@ -167,5 +169,5 @@ def test_dev_guild_id_defaults_to_none(monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch (pytest.MonkeyPatch): 環境変数を一時的に差し替えるための pytest フィクスチャ。
     """
     monkeypatch.delenv("DISCORD__DEV_GUILD_ID", raising=False)
-    s = BaseAppSettings(_env_file=None)
+    s = BaseAppSettings()
     assert s.discord.dev_guild_id is None

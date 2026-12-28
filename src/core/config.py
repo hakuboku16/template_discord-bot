@@ -60,23 +60,13 @@ class DiscordConfig(BaseModel):
     dev_guild_id: int | None = None
 
 
-class BaseAppSettings(BaseSettings):
-    """アプリ全体で共有する設定の基底クラス。
+class _AppEnvSettings(BaseSettings):
+    """設定クラスを選ぶために、APP_ENV だけを読み込む設定。
 
-    設定項目はカテゴリごとの BaseModel に集約し、ネストして保持する。
+    BaseAppSettings で読み込むと、環境別のクラスにだけ追加した項目が未知の項目とみなされ、エラーになる。
     """
 
     app_env: AppEnv = AppEnv.DEVELOPMENT
-
-    # 単に必須にすると、未設定時のエラーに token の名前が出ず、原因が分からない
-    # default_factory=DiscordConfig と書くと、型チェッカーが token の渡し忘れとみなす
-    discord: DiscordConfig = Field(
-        default_factory=lambda: DiscordConfig.model_validate({})
-    )
-    log: LogConfig = LogConfig()
-    # 今後DBやAPIなどの設定が増えたら以下のように追加していく
-    # db: DatabaseConfig = DatabaseConfig()
-    # api: ApiConfig = ApiConfig()
 
     model_config = SettingsConfigDict(
         env_file=".env",
@@ -90,6 +80,22 @@ class BaseAppSettings(BaseSettings):
         # 例: LOG__CONSOLE_LEVEL="DEBUG" と環境変数をセットすると log.console_level が上書きされる
         env_nested_delimiter="__",
     )
+
+
+class BaseAppSettings(_AppEnvSettings):
+    """アプリ全体で共有する設定の基底クラス。
+
+    設定項目はカテゴリごとの BaseModel に集約し、ネストして保持する。
+    """
+
+    # 単に必須にすると、未設定時のエラーに token の名前が出ず、原因が分からない
+    # default_factory=DiscordConfig と書くと、型チェッカーが token の渡し忘れとみなす
+    discord: DiscordConfig = Field(
+        default_factory=lambda: DiscordConfig.model_validate({})
+    )
+    log: LogConfig = LogConfig()
+    # グループの追加手順は README の「設定の追加」を参照
+    # DatabaseConfig() を既定値にすると、必須項目がある場合は環境変数を読む前に検証され、必ず失敗する
 
 
 class DevSettings(BaseAppSettings):
@@ -129,7 +135,7 @@ def load_settings() -> BaseAppSettings:
     Raises:
         ValidationError: 必須の環境変数（DISCORD__TOKEN）がない、または値が不正なとき。
     """
-    env = BaseAppSettings().app_env
+    env = _AppEnvSettings().app_env
     return _SETTINGS_BY_ENV[env]()
 
 

@@ -9,6 +9,7 @@ from core.config import (
     BaseAppSettings,
     DevSettings,
     DiscordConfig,
+    ProdLogConfig,
     ProdSettings,
     TestSettings,
     load_settings,
@@ -65,6 +66,35 @@ def test_production_env_returns_prod_settings(monkeypatch: pytest.MonkeyPatch) -
     assert isinstance(s, ProdSettings)
     assert s.log.console_level == "INFO"
     assert s.log.file_level == "WARNING"
+
+
+def test_setting_added_only_to_prod_is_loaded(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """本番環境の設定クラスにだけ追加した項目を、環境変数から読み込めることを確認する。
+
+    Args:
+        monkeypatch (pytest.MonkeyPatch): 環境変数と設定クラスの対応を一時的に差し替えるための pytest フィクスチャ。
+    """
+
+    class ProdLogConfigWithWebhook(ProdLogConfig):
+        """項目を追加した本番環境向けのログ設定。"""
+
+        webhook: str = ""
+
+    class ProdSettingsWithWebhook(ProdSettings):
+        """項目が増えたログ設定を持つ本番環境向けの設定。"""
+
+        log: ProdLogConfigWithWebhook = ProdLogConfigWithWebhook()
+
+    monkeypatch.setitem(
+        config_module._SETTINGS_BY_ENV, AppEnv.PRODUCTION, ProdSettingsWithWebhook
+    )
+    monkeypatch.setenv("APP_ENV", "production")
+    monkeypatch.setenv("LOG__WEBHOOK", "x")
+    s = load_settings()
+    assert isinstance(s, ProdSettingsWithWebhook)
+    assert s.log.webhook == "x"
 
 
 def test_module_level_settings_is_test_settings() -> None:

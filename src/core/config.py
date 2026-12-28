@@ -82,6 +82,8 @@ class BaseAppSettings(BaseSettings):
         env_file=".env",
         env_file_encoding="utf-8",
         extra="ignore",
+        # 既定では、任意の項目を空欄にすると空文字が不正な値とみなされ、起動できない
+        env_ignore_empty=True,
         # 既定では、必須項目が欠けたときのエラーにグループ全体の入力値が出て、トークンが漏れる
         hide_input_in_errors=True,
         # 環境変数でネストされた値を上書きするための区切り文字

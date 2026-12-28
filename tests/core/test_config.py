@@ -186,3 +186,18 @@ def test_dev_guild_id_defaults_to_none(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("DISCORD__DEV_GUILD_ID", raising=False)
     s = BaseAppSettings()
     assert s.discord.dev_guild_id is None
+
+
+def test_empty_optional_values_fall_back_to_defaults(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """任意の項目を空欄にしたとき、未設定として扱われ既定値になることを確認する。
+
+    Args:
+        monkeypatch (pytest.MonkeyPatch): 環境変数を一時的に差し替えるための pytest フィクスチャ。
+    """
+    monkeypatch.setenv("DISCORD__DEV_GUILD_ID", "")
+    monkeypatch.setenv("LOG__CONSOLE_LEVEL", "")
+    s = BaseAppSettings()
+    assert s.discord.dev_guild_id is None
+    assert s.log.console_level == "DEBUG"

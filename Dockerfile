@@ -8,6 +8,14 @@ WORKDIR /app
 COPY requirements.txt ./
 RUN pip install --no-cache-dir -r requirements.txt
 
+# UID が 1000 でないと、多くの Linux で最初の一般ユーザーが所有する ./logs をマウントしたときに書き込めない
+# logs を先に作っておかないと、ボリュームなしの起動ではアプリが root 所有の /app に作れず失敗する
+RUN groupadd --gid 1000 app \
+    && useradd --uid 1000 --gid app app \
+    && install --directory --owner app --group app logs
+
 COPY src ./src
+
+USER app
 
 CMD ["python", "src/main.py"]

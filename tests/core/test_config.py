@@ -1,4 +1,5 @@
 from pathlib import Path
+from types import ModuleType
 
 import pytest
 from pydantic import Field, ValidationError
@@ -68,6 +69,21 @@ def test_production_env_returns_prod_settings(monkeypatch: pytest.MonkeyPatch) -
     assert s.log.file_level == "WARNING"
 
 
+def test_first_line_of_env_file_with_bom_is_loaded(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """BOM 付きの .env でも、1行目の設定が無視されずに読み込まれることを確認する。
+
+    無視されると、本番環境のつもりで開発環境の設定のまま動いてしまう。
+
+    Args:
+        monkeypatch (pytest.MonkeyPatch): 環境変数を一時的に差し替えるための pytest フィクスチャ。
+    """
+    Path(".env").write_text("APP_ENV=production\n", encoding="utf-8-sig")
+    monkeypatch.delenv("APP_ENV")
+    assert isinstance(load_settings(), ProdSettings)
+
+
 def test_setting_added_only_to_prod_is_loaded(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -103,6 +119,28 @@ def test_module_level_settings_is_test_settings() -> None:
     conftest.py で APP_ENV=test を設定しているため TestSettings になる想定。
     """
     assert isinstance(config_module.settings, TestSettings)
+
+
+def test_required_item_added_to_log_config_is_loaded(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """LogConfig に必須項目を追加しても、環境変数に値があれば import できることを確認する。
+
+    クラス定義時に既定値を作ると、環境変数を読む前に検証され、import だけで失敗する。
+
+    Args:
+        monkeypatch (pytest.MonkeyPatch): 環境変数を一時的に差し替えるための pytest フィクスチャ。
+    """
+    source = Path(config_module.__file__).read_text(encoding="utf-8")
+    header = "class LogConfig(BaseModel):\n"
+    assert header in source
+    source = source.replace(header, f"{header}    required_item: int\n")
+
+    monkeypatch.setenv("LOG__REQUIRED_ITEM", "1")
+    module = ModuleType("config_with_required_item")
+    # 実行するのはこのリポジトリの config.py だけで、外部の入力は混ざらない
+    exec(source, module.__dict__)  # noqa: S102
+    assert module.settings.log.required_item == 1
 
 
 def test_base_defaults() -> None:

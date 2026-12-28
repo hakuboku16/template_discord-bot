@@ -14,7 +14,8 @@ RUN groupadd --gid 1000 app \
     && useradd --uid 1000 --gid app app \
     && install --directory --owner app --group app logs
 
-COPY src ./src
+# root 所有のままだと、umask 077 の環境で clone したソースを app が読めず、起動に失敗する
+COPY --chown=app:app src ./src
 
 USER app
 

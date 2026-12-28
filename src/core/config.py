@@ -70,7 +70,8 @@ class _AppEnvSettings(BaseSettings):
 
     model_config = SettingsConfigDict(
         env_file=".env",
-        env_file_encoding="utf-8",
+        # Windows PowerShell 5.1 などが付ける BOM があると、1行目の設定が黙って無視される
+        env_file_encoding="utf-8-sig",
         extra="ignore",
         # 既定では、任意の項目を空欄にすると空文字が不正な値とみなされ、起動できない
         env_ignore_empty=True,
@@ -93,7 +94,7 @@ class BaseAppSettings(_AppEnvSettings):
     discord: DiscordConfig = Field(
         default_factory=lambda: DiscordConfig.model_validate({})
     )
-    log: LogConfig = LogConfig()
+    log: LogConfig = Field(default_factory=lambda: LogConfig.model_validate({}))
     # グループの追加手順は README の「設定の追加」を参照
     # DatabaseConfig() を既定値にすると、必須項目がある場合は環境変数を読む前に検証され、必ず失敗する
 
@@ -108,13 +109,13 @@ class TestSettings(BaseAppSettings):
     # クラス名が "Test" で始まるため pytest が誤ってテストクラスとして収集しようとするのを抑止する。
     __test__ = False
 
-    log: TestLogConfig = TestLogConfig()
+    log: TestLogConfig = Field(default_factory=lambda: TestLogConfig.model_validate({}))
 
 
 class ProdSettings(BaseAppSettings):
     """本番環境向けの設定。"""
 
-    log: ProdLogConfig = ProdLogConfig()
+    log: ProdLogConfig = Field(default_factory=lambda: ProdLogConfig.model_validate({}))
 
 
 _SETTINGS_BY_ENV: dict[AppEnv, type[BaseAppSettings]] = {

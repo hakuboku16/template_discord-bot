@@ -148,7 +148,7 @@ log_channel_id: int | None = None
    ```
 2. `BaseAppSettings` に項目を追加する。
    ```python
-   class BaseAppSettings(BaseSettings):
+   class BaseAppSettings(_AppEnvSettings):
        ...
        db: DatabaseConfig = Field(
            default_factory=lambda: DatabaseConfig.model_validate({})

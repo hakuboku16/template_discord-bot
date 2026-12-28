@@ -14,6 +14,8 @@ Discord bot のテンプレートです。discord.py によるスラッシュコ
 - [実行方法](#実行方法)
   - [Docker で起動する場合](#docker-で起動する場合)
 - [スラッシュコマンドの追加](#スラッシュコマンドの追加)
+- [特権インテントの追加](#特権インテントの追加)
+- [データの保存](#データの保存)
 - [テストの実行](#テストの実行)
 - [開発時の環境切り替え](#開発時の環境切り替え)
 - [補足](#補足)
@@ -43,6 +45,7 @@ Discord bot のテンプレートです。discord.py によるスラッシュコ
 │       └── logger.py
 ├── tests/
 ├── logs/                # ログの出力先
+├── data/                # bot が保存するデータの置き場所
 ├── .env.example         # 環境変数の雛形(git で管理する)
 ├── Dockerfile
 ├── docker-compose.yml
@@ -117,18 +120,21 @@ copy .env.example .env
 | DISCORD__DEV_GUILD_ID | 任意 | 開発用ギルドの ID。設定するとそのギルドだけにコマンドを同期します     |
 | LOG__CONSOLE_LEVEL    | 任意 | コンソールに出すログレベル。未設定なら DEBUG(production は INFO)      |
 | LOG__FILE_LEVEL       | 任意 | ファイルに出すログレベル。未設定なら INFO(production は WARNING)      |
+| LOG__DIR_PATH         | 任意 | ログファイルの出力先フォルダ。未設定なら logs。`None` と書くとファイルに出力しません |
 
 同期とは、コードに書いたスラッシュコマンドの定義を Discord に反映する処理で、bot の起動時に自動で行われます。`DISCORD__DEV_GUILD_ID` を設定するとそのギルドだけに同期し(ほぼ即時に反映されます)、設定しなければ bot が参加している全サーバーに同期します(反映に時間がかかることがあります)。
 
 `.env` は起動時のカレントディレクトリから読み込まれます。以降のコマンドは、すべてリポジトリ直下で実行してください。
 
-値を空欄にした項目は、未設定として扱われます。
+値を空欄にした項目は、未設定として扱われます。`APP_ENV` や `DISCORD__DEV_GUILD_ID` を書き忘れていないかは、起動時にコンソールに出るログの `app_env` と同期先で確認できます(production の既定ではログファイルに残りません)。
 
 値に `$` が含まれる場合は、`DB__PASSWORD='pa$word'` のように単一引用符で囲んでください。囲まないと、Docker で起動したときだけ `$word` が変数とみなされ、値から消えます。`${word}` のように波括弧が続く値は、囲んでもローカル実行で消えるため、使わないでください。
 
 ### 設定の追加
 
 設定は `src/core/config.py` で、`DiscordConfig` や `LogConfig` のようなグループに分けて定義しています。環境変数の名前は `<グループ名>__<項目名>` です。`.env` に書くだけでは使えないため、先に `config.py` に項目を追加してください。
+
+`LOG` や `DISCORD` のようにグループ名と同じ名前の環境変数があると、グループ全体の設定とみなされ、起動時に `SettingsError` になります。その場合は、その環境変数を消すか、グループ名を変えてください。
 
 **既存のグループに項目を追加する場合**  
 たとえば `DiscordConfig` に次の1行を追加すると、`.env` に `DISCORD__LOG_CHANNEL_ID=<値>` と書けるようになり、コードからは `settings.discord.log_channel_id` で参照できます。
@@ -159,7 +165,7 @@ log_channel_id: int | None = None
 
 `SecretStr` は、ログなどに出力しても値が `**********` と表示される型です。トークンやパスワードに使います。
 
-既定値のない項目は必須になり、`.env` にないと起動時にエラーになります。必須の項目を追加したときは、テスト用のダミー値を `tests/conftest.py` にも追加してください。新しいグループを追加したときは、手元の環境変数がテストに影響しないよう、`tests/conftest.py` で消す接頭辞にも `DB__` のように追加してください。
+既定値のない項目は必須になり、`.env` にないと起動時にエラーになります。必須の項目を追加したときは、テスト用のダミー値を `tests/conftest.py` にも追加してください。新しいグループを追加したときは、手元の環境変数がテストに影響しないよう、`tests/conftest.py` の `SETTINGS_ENV_GROUPS` にも `DB` のようにグループ名を追加してください。
 
 `extra="forbid"` を付けたグループでは、`DISCORD__DEV_GUILDID` のように項目名を書き間違えると起動時にエラーになります。グループ名の書き間違いは検出されず、無視されます。
 
@@ -179,11 +185,13 @@ python src/main.py
 
 ### Docker で起動する場合
 
-Linux では、初回の起動前に `logs/` の所有者を変更してください。bot はコンテナ内で一般ユーザー(UID 1000。UID は Linux がユーザーを区別する番号)として動くため、所有者が違うとログを書き込めず、起動に失敗します。
+Linux では、初回の起動前に `logs/` と `data/` の所有者を変更してください。bot はコンテナ内で一般ユーザー(UID 1000。UID は Linux がユーザーを区別する番号)として動くため、所有者が違うとファイルを書き込めず、起動に失敗します。
 
 ```bash
-sudo chown -R 1000:1000 logs
+sudo chown -R 1000:1000 logs data
 ```
+
+rootless Docker(root 権限なしで動かす Docker)では、コンテナの UID 1000 がホストの別の UID に対応するため、この方法では書き込めません。所有者は変更せず、`docker-compose.yml` の `app` に `user: "0:0"` を追加してください。rootless Docker では、コンテナの root はホストで Docker を動かしているユーザーに対応します。
 
 `.env` を作成したうえで、次のコマンドを実行します。`docker-compose.yml` が `.env` を読み込むため、`.env` がないとエラーになります。
 
@@ -191,7 +199,7 @@ sudo chown -R 1000:1000 logs
 docker compose up -d --build
 ```
 
-`src/` はイメージにコピーされるため、コードを変更したときも同じコマンドでビルドし直してください。bot が停止した場合は自動で再起動されます。トークンの間違いなどで起動に失敗したときも再起動を繰り返すため、初回は `docker compose logs` で起動できたことを確認してください。ログは `logs/` に出力され、時刻は `docker-compose.yml` の `TZ` で日本時間にしています。`docker compose logs` で見られるログは、10MB × 3 ファイルまで保持します。
+`src/` はイメージにコピーされるため、コードを変更したときも同じコマンドでビルドし直してください。bot が停止した場合は自動で再起動されます。トークンの間違いなどで起動に失敗したときも再起動を繰り返すため、初回は `docker compose logs` で起動できたことを確認してください。ログは `logs/` に出力され、時刻は `docker-compose.yml` の `TZ` で日本時間にしています。ログファイルは 10MB ごとに切り替わり、古いものは5つまで残ります。`docker compose logs` で見られるログは、10MB × 3 ファイルまで保持します。
 
 常時稼働させる場合は、`.env` を次のようにしてください。`.env.example` をコピーしたままだと、開発用の設定(コンソールに DEBUG ログを出す)で動きます。
 - `APP_ENV` を `production` にする。
@@ -212,6 +220,30 @@ bot はスラッシュコマンド専用で、`!ping` やメンションで呼�
 
 **注意**  
 1つの bot アプリを本番(全サーバーへの同期)と開発(ギルドへの同期)の両方で使うと、開発用ギルドではコマンドが2重に表示されます。開発用には、本番とは別の bot アプリを作成することを勧めます。
+
+## 特権インテントの追加
+
+インテントとは、bot が Discord から受け取る情報の種類の指定です。そのうちメッセージの本文やメンバーの一覧などは特権インテントと呼ばれ、Developer Portal での許可も必要です。このテンプレートでは使っていません。使う場合は、次の順番で設定してください。
+
+1. Developer Portal の「Bot」の設定画面で、「Privileged Gateway Intents」の必要な項目を有効にする。
+2. `src/bot.py` の `Bot.__init__` を書き換える。メッセージの本文を受け取る場合は次のようになる。
+   ```python
+   intents = discord.Intents.default()
+   intents.message_content = True
+   super().__init__(
+       command_prefix=commands.when_mentioned,
+       intents=intents,
+       tree_cls=BotCommandTree,
+   )
+   ```
+3. bot を起動し、ログに `PrivilegedIntentsRequired` が出ていないことを確認する。
+
+**注意**  
+1 を忘れると、bot は接続するたびに `PrivilegedIntentsRequired` で停止し、Docker では再起動を繰り返します。Discord は[接続の開始を24時間に1000回までに制限](https://docs.discord.com/developers/events/gateway)していて、超えるとトークンがリセットされます。このエラーが出たら、すぐに `docker compose down` で止めてから直してください。
+
+## データの保存
+
+SQLite のデータベースなど、bot が書き込むファイルは `data/` に置いてください。コードからは `Path("data") / "bot.db"` のように指定します。Docker では、コンテナを作り直しても残るのは `data/` と `logs/` の中だけです。`data/` の中身は git で管理されません。
 
 ## テストの実行
 

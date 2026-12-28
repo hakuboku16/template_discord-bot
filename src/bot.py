@@ -137,8 +137,10 @@ class Bot(commands.Bot):
         """
         if self.dev_guild_id is None:
             synced = await self.tree.sync()
+            destination = "all guilds"
         else:
             guild = discord.Object(id=self.dev_guild_id)
             self.tree.copy_global_to(guild=guild)
             synced = await self.tree.sync(guild=guild)
-        logger.info("synced %d command(s)", len(synced))
+            destination = f"guild {self.dev_guild_id}"
+        logger.info("synced %d command(s) to %s", len(synced), destination)

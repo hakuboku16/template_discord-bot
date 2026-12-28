@@ -137,6 +137,37 @@ async def test_sync_commands_globally(monkeypatch: pytest.MonkeyPatch) -> None:
     tree.sync.assert_awaited_once_with()
 
 
+@pytest.mark.parametrize(
+    ("dev_guild_id", "expected"),
+    [(123, "guild 123"), (None, "all guilds")],
+    ids=["dev_guild", "global"],
+)
+async def test_sync_commands_logs_destination(
+    dev_guild_id: int | None,
+    expected: str,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """同期したときのログに、同期先が出ることを確認する。
+
+    DISCORD__DEV_GUILD_ID を空欄にすると全サーバーに同期されるため、ログに出ないと気づけない。
+
+    Args:
+        dev_guild_id (int | None): Bot に渡す開発用ギルドの ID。
+        expected (str): ログに出るはずの同期先。
+        monkeypatch (pytest.MonkeyPatch): tree プロパティを差し替えるための pytest フィクスチャ。
+        caplog (pytest.LogCaptureFixture): 出力されたログを確かめるための pytest フィクスチャ。
+    """
+    bot, _ = _make_bot_with_mock_tree(monkeypatch, dev_guild_id=dev_guild_id)
+    caplog.set_level(logging.INFO)
+
+    await bot._sync_commands()
+
+    synced = [m for m in caplog.messages if "synced" in m]
+    assert len(synced) == 1
+    assert expected in synced[0]
+
+
 async def test_setup_hook_registers_and_syncs_commands(cogs_dir: Path) -> None:
     """setup_hook で cogs 配下のコマンドが登録され、同期まで行われることを確認する。
 

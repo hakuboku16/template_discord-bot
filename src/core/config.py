@@ -30,7 +30,9 @@ class LogConfig(BaseModel):
     format: str = (
         "[%(asctime)s] %(levelname)s: [%(filename)s-%(lineno)d] --> %(message)s"
     )
-    backup_count: int = 30  # 30日分(約1ヶ月)のログを保持
+    # どちらかが 0 だと RotatingFileHandler はファイルを切り替えず、際限なく大きくなる
+    max_bytes: int = Field(default=10 * 1024 * 1024, ge=1)
+    backup_count: int = Field(default=5, ge=1)
 
 
 class ProdLogConfig(LogConfig):
@@ -77,7 +79,8 @@ class _AppEnvSettings(BaseSettings):
         env_ignore_empty=True,
         # 既定では、必須項目が欠けたときのエラーにグループ全体の入力値が出て、トークンが漏れる
         hide_input_in_errors=True,
-        # 環境変数でネストされた値を上書きするための区切り文字
+        # 既定では LOG__DIR_PATH=None が文字列とみなされ、None という名前のフォルダに出力される
+        env_parse_none_str="None",
         # 例: LOG__CONSOLE_LEVEL="DEBUG" と環境変数をセットすると log.console_level が上書きされる
         env_nested_delimiter="__",
     )

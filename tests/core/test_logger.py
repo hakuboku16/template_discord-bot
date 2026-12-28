@@ -1,12 +1,12 @@
 import logging
 from collections.abc import Callable, Iterator
-from logging.handlers import TimedRotatingFileHandler
+from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
 import pytest
 
 from core import logger as logger_module
-from core.config import LogConfig
+from core.config import LogConfig, settings
 from core.logger import setup_logger
 
 RunSetupLogger = Callable[[LogConfig], list[logging.Handler]]
@@ -71,15 +71,22 @@ def test_adds_console_and_file_handlers(
     assert logging.getLogger().handlers
 
     handlers = run_setup_logger(
-        LogConfig(console_level="INFO", file_level="WARNING", dir_path=tmp_path)
+        # LogConfig(...) を直接作ると、LogConfig に必須項目を追加したときに失敗する
+        settings.log.model_copy(
+            update={
+                "console_level": "INFO",
+                "file_level": "WARNING",
+                "dir_path": tmp_path,
+            }
+        )
     )
 
-    file_handlers = [h for h in handlers if isinstance(h, TimedRotatingFileHandler)]
+    file_handlers = [h for h in handlers if isinstance(h, RotatingFileHandler)]
     console_handlers = [h for h in handlers if h not in file_handlers]
     assert len(file_handlers) == 1
     assert len(console_handlers) == 1
     assert file_handlers[0].level == logging.WARNING
-    assert Path(file_handlers[0].baseFilename) == tmp_path / "python.log"
+    assert Path(file_handlers[0].baseFilename) == tmp_path / "test.log"
     assert console_handlers[0].level == logging.INFO
 
 
@@ -89,10 +96,35 @@ def test_skips_file_handler_without_dir_path(run_setup_logger: RunSetupLogger) -
     Args:
         run_setup_logger (RunSetupLogger): setup_logger を呼び、追加されたハンドラを返す関数。
     """
-    handlers = run_setup_logger(LogConfig(dir_path=None))
+    handlers = run_setup_logger(settings.log.model_copy(update={"dir_path": None}))
 
     assert len(handlers) == 1
-    assert not isinstance(handlers[0], TimedRotatingFileHandler)
+    assert not isinstance(handlers[0], RotatingFileHandler)
+
+
+def test_log_files_do_not_grow_without_limit(
+    run_setup_logger: RunSetupLogger, tmp_path: Path
+) -> None:
+    """max_bytes を超えるとファイルが切り替わり、古い世代が backup_count 個までしか残らないことを確認する。
+
+    Args:
+        run_setup_logger (RunSetupLogger): setup_logger を呼び、追加されたハンドラを返す関数。
+        tmp_path (Path): ログの出力先にする一時ディレクトリ。
+    """
+    run_setup_logger(
+        settings.log.model_copy(
+            update={"dir_path": tmp_path, "max_bytes": 200, "backup_count": 2}
+        )
+    )
+
+    for _ in range(50):
+        logging.getLogger(__name__).error("repeated error")
+
+    assert sorted(path.name for path in tmp_path.iterdir()) == [
+        "test.log",
+        "test.log.1",
+        "test.log.2",
+    ]
 
 
 def test_second_call_adds_no_handlers(run_setup_logger: RunSetupLogger) -> None:
@@ -101,6 +133,7 @@ def test_second_call_adds_no_handlers(run_setup_logger: RunSetupLogger) -> None:
     Args:
         run_setup_logger (RunSetupLogger): setup_logger を呼び、追加されたハンドラを返す関数。
     """
-    run_setup_logger(LogConfig(dir_path=None))
+    log_config = settings.log.model_copy(update={"dir_path": None})
+    run_setup_logger(log_config)
 
-    assert run_setup_logger(LogConfig(dir_path=None)) == []
+    assert run_setup_logger(log_config) == []

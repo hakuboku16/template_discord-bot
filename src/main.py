@@ -15,7 +15,7 @@ def main() -> None:
     """
     setup_logger(settings.log)
     logger = logging.getLogger(__name__)
-    logger.info("application started")
+    logger.info("application started (app_env=%s)", settings.app_env.value)
 
     bot = Bot(dev_guild_id=settings.discord.dev_guild_id)
     try:

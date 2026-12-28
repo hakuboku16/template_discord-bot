@@ -2,6 +2,7 @@
 .git/
 .venv/
 logs/
+data/
 **/__pycache__
 **/*.py[cod]
 .pytest_cache/

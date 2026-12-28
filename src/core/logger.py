@@ -1,5 +1,5 @@
 import logging
-from logging.handlers import TimedRotatingFileHandler
+from logging.handlers import RotatingFileHandler
 
 from core.config import LogConfig
 
@@ -37,7 +37,6 @@ def setup_logger(log_config: LogConfig) -> None:
 
     logger.addHandler(console_handler)
 
-    # ファイルを出力しない場合はここで終了
     log_dir_path = log_config.dir_path
     if log_dir_path is None:
         return
@@ -45,10 +44,10 @@ def setup_logger(log_config: LogConfig) -> None:
     log_dir_path.mkdir(parents=True, exist_ok=True)
     log_file_path = log_dir_path / log_config.file_path
 
-    file_handler = TimedRotatingFileHandler(
+    # 日付で切り替えると、エラーが連続したときに1日のうちに際限なく大きくなる
+    file_handler = RotatingFileHandler(
         filename=log_file_path,
-        when="midnight",
-        interval=1,
+        maxBytes=log_config.max_bytes,
         backupCount=log_config.backup_count,
         encoding="utf-8",
     )

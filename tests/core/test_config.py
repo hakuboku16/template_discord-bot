@@ -149,7 +149,8 @@ def test_base_defaults() -> None:
     """BaseAppSettings のログ関連の既定値が想定どおりであることを確認する。"""
     base = BaseAppSettings(app_env=AppEnv.DEVELOPMENT)
     assert base.log.dir_path == Path("logs")
-    assert base.log.backup_count == 30
+    assert base.log.max_bytes == 10 * 1024 * 1024
+    assert base.log.backup_count == 5
 
 
 def test_production_nested_override_keeps_other_defaults(
@@ -176,6 +177,41 @@ def test_invalid_log_level_raises(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("LOG__CONSOLE_LEVEL", "VERBOSE")
     with pytest.raises(ValidationError):
         BaseAppSettings()
+
+
+@pytest.mark.parametrize("name", ["LOG__MAX_BYTES", "LOG__BACKUP_COUNT"])
+def test_zero_log_size_limit_raises(name: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    """ログファイルの上限に 0 を指定すると ValidationError になることを確認する。
+
+    0 を通すとファイルが切り替わらず、際限なく大きくなる。
+
+    Args:
+        name (str): 0 を指定する環境変数の名前。
+        monkeypatch (pytest.MonkeyPatch): 環境変数を一時的に差し替えるための pytest フィクスチャ。
+    """
+    monkeypatch.setenv(name, "0")
+    with pytest.raises(ValidationError, match="greater than or equal to 1"):
+        BaseAppSettings()
+
+
+def test_log_dir_path_can_be_disabled_by_env_var(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """環境変数で LOG__DIR_PATH=None を指定すると、dir_path が None になることを確認する。
+
+    文字列のまま扱うと、"None" という名前のフォルダにログが出力される。
+
+    Args:
+        monkeypatch (pytest.MonkeyPatch): 環境変数を一時的に差し替えるための pytest フィクスチャ。
+    """
+    monkeypatch.setenv("LOG__DIR_PATH", "None")
+    assert BaseAppSettings().log.dir_path is None
+
+
+def test_log_dir_path_can_be_disabled_by_env_file() -> None:
+    """.env に LOG__DIR_PATH=None と書くと、dir_path が None になることを確認する。"""
+    Path(".env").write_text("LOG__DIR_PATH=None\n", encoding="utf-8")
+    assert BaseAppSettings().log.dir_path is None
 
 
 def test_missing_token_raises(monkeypatch: pytest.MonkeyPatch) -> None:

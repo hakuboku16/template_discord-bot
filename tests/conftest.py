@@ -2,12 +2,13 @@ import contextlib
 import os
 import tempfile
 
-# 設定グループを追加したら、その接頭辞も追加する
-SETTINGS_ENV_PREFIXES: tuple[str, ...] = ("DISCORD__", "LOG__")
+# 設定グループを追加したら、その名前も追加する
+SETTINGS_ENV_GROUPS: tuple[str, ...] = ("DISCORD", "LOG")
 
 # 開発者のシェルに設定が残っていると、既定値を確認するテストが失敗する
+# グループ名だけの環境変数(LOG=debug など)も、グループ全体の JSON として読まれ、import に失敗する
 for name in list(os.environ):
-    if name.startswith(SETTINGS_ENV_PREFIXES):
+    if name.upper().split("__")[0] in SETTINGS_ENV_GROUPS:
         del os.environ[name]
 
 # core.config は import 時に設定を読み込み、トークンが必須のため、import より前に設定する

@@ -101,7 +101,9 @@ def test_setting_added_only_to_prod_is_loaded(
     class ProdSettingsWithWebhook(ProdSettings):
         """項目が増えたログ設定を持つ本番環境向けの設定。"""
 
-        log: ProdLogConfigWithWebhook = ProdLogConfigWithWebhook()
+        log: ProdLogConfigWithWebhook = Field(
+            default_factory=lambda: ProdLogConfigWithWebhook.model_validate({})
+        )
 
     monkeypatch.setitem(
         config_module._SETTINGS_BY_ENV, AppEnv.PRODUCTION, ProdSettingsWithWebhook

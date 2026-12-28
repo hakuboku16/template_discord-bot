@@ -2,7 +2,7 @@ from enum import Enum
 from pathlib import Path
 from typing import Literal
 
-from pydantic import BaseModel, Field, SecretStr
+from pydantic import BaseModel, ConfigDict, Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -19,6 +19,9 @@ LogLevel = Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"]
 
 class LogConfig(BaseModel):
     """ログ関連の設定グループ。"""
+
+    # 既定では、環境変数の名前を書き間違えても無視され、設定が効いていないことに気づけない
+    model_config = ConfigDict(extra="forbid")
 
     console_level: LogLevel = "DEBUG"
     file_level: LogLevel = "INFO"
@@ -48,6 +51,9 @@ class TestLogConfig(LogConfig):
 
 class DiscordConfig(BaseModel):
     """Discord bot 関連の設定グループ。"""
+
+    # 無視されると、DISCORD__DEV_GUILD_ID の書き間違いで全サーバーに同期してしまう
+    model_config = ConfigDict(extra="forbid")
 
     # 空文字を通すと、.env.example をコピーしただけの状態で Discord に接続しにいってしまう
     token: SecretStr = Field(min_length=1)

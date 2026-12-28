@@ -10,6 +10,7 @@ Discord bot のテンプレートです。discord.py によるスラッシュコ
 - [セットアップ](#セットアップ)
 - [Discord 側の準備](#discord-側の準備)
 - [環境変数設定](#環境変数設定)
+  - [設定の追加](#設定の追加)
 - [実行方法](#実行方法)
   - [Docker で起動する場合](#docker-で起動する場合)
 - [スラッシュコマンドの追加](#スラッシュコマンドの追加)
@@ -114,10 +115,49 @@ copy .env.example .env
 | APP_ENV               | 任意 | 実行環境 (development, production, test)。未設定なら development     |
 | DISCORD__TOKEN        | 必須 | bot のトークン                                                       |
 | DISCORD__DEV_GUILD_ID | 任意 | 開発用ギルドの ID。設定するとそのギルドだけにコマンドを同期します     |
+| LOG__CONSOLE_LEVEL    | 任意 | コンソールに出すログレベル。未設定なら DEBUG(production は INFO)      |
+| LOG__FILE_LEVEL       | 任意 | ファイルに出すログレベル。未設定なら INFO(production は WARNING)      |
 
 同期とは、コードに書いたスラッシュコマンドの定義を Discord に反映する処理で、bot の起動時に自動で行われます。`DISCORD__DEV_GUILD_ID` を設定するとそのギルドだけに同期し(ほぼ即時に反映されます)、設定しなければ bot が参加している全サーバーに同期します(反映に時間がかかることがあります)。
 
 `.env` は起動時のカレントディレクトリから読み込まれます。以降のコマンドは、すべてリポジトリ直下で実行してください。
+
+### 設定の追加
+
+設定は `src/core/config.py` で、`DiscordConfig` や `LogConfig` のようなグループに分けて定義しています。環境変数の名前は `<グループ名>__<項目名>` です。`.env` に書くだけでは使えないため、先に `config.py` に項目を追加してください。
+
+**既存のグループに項目を追加する場合**  
+たとえば `DiscordConfig` に次の1行を追加すると、`.env` に `DISCORD__LOG_CHANNEL_ID=<値>` と書けるようになり、コードからは `settings.discord.log_channel_id` で参照できます。
+```python
+log_channel_id: int | None = None
+```
+
+**新しいグループを追加する場合**
+1. `config.py` にグループのクラスを追加する。
+   ```python
+   class DatabaseConfig(BaseModel):
+       """データベース関連の設定グループ。"""
+
+       model_config = ConfigDict(extra="forbid")
+
+       url: SecretStr = Field(min_length=1)
+   ```
+2. `BaseAppSettings` に項目を追加する。
+   ```python
+   class BaseAppSettings(BaseSettings):
+       ...
+       db: DatabaseConfig = Field(
+           default_factory=lambda: DatabaseConfig.model_validate({})
+       )
+   ```
+3. `.env` に `DB__URL=<値>` を書き、`.env.example` にも変数名を追記する。
+4. 使う側では `from core.config import settings` で読み込み、`settings.db.url.get_secret_value()` で値を取り出す。
+
+`SecretStr` は、ログなどに出力しても値が `**********` と表示される型です。トークンやパスワードに使います。
+
+既定値のない項目は必須になり、`.env` にないと起動時にエラーになります。必須の項目を追加したときは、テスト用のダミー値を `tests/conftest.py` にも追加してください。
+
+`extra="forbid"` を付けたグループでは、`DISCORD__DEV_GUILDID` のように項目名を書き間違えると起動時にエラーになります。グループ名の書き間違いは検出されず、無視されます。
 
 ## 実行方法
 
@@ -141,7 +181,7 @@ python src/main.py
 docker compose up -d --build
 ```
 
-`src/` はイメージにコピーされるため、コードを変更したときも同じコマンドでビルドし直してください。bot が停止した場合は自動で再起動されます。ログは `logs/` に出力され、時刻は `docker-compose.yml` の `TZ` で日本時間にしています。`docker compose logs` で見られるログは、10MB × 3 ファイルまで保持します。
+`src/` はイメージにコピーされるため、コードを変更したときも同じコマンドでビルドし直してください。bot が停止した場合は自動で再起動されます。トークンの間違いなどで起動に失敗したときも再起動を繰り返すため、初回は `docker compose logs` で起動できたことを確認してください。ログは `logs/` に出力され、時刻は `docker-compose.yml` の `TZ` で日本時間にしています。`docker compose logs` で見られるログは、10MB × 3 ファイルまで保持します。
 
 常時稼働させる場合は、`.env` を次のようにしてください。`.env.example` をコピーしたままだと、開発用の設定(コンソールに DEBUG ログを出す)で動きます。
 - `APP_ENV` を `production` にする。
@@ -155,6 +195,10 @@ docker compose up -d --build
 4. bot を再起動する。追加したファイルは自動的に読み込まれ、同期される。
 
 クラス名が他のコマンドと重複していると、起動時に `Cog named 'Ping' already loaded` というエラーになります。`_` で始まるファイルは読み込まれません。
+
+コマンドが失敗すると、`src/bot.py` の共通処理がログを出し、実行した人にエラーメッセージを返します。`@<メソッド名>.error` などで個別のエラー処理を書いたコマンドでは共通処理が動かないため、ログの出力とユーザーへの返信をその中で行ってください。
+
+bot はスラッシュコマンド専用で、`!ping` やメンションで呼び出すテキストコマンドには反応しません。
 
 **注意**  
 1つの bot アプリを本番(全サーバーへの同期)と開発(ギルドへの同期)の両方で使うと、開発用ギルドではコマンドが2重に表示されます。開発用には、本番とは別の bot アプリを作成することを勧めます。

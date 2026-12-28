@@ -68,11 +68,16 @@ class BotCommandTree(app_commands.CommandTree):
         """エラーをログに出し、実行したユーザーにだけ見えるメッセージで失敗を伝える。
 
         権限チェックやクールダウンで止められたときは、ログに出さずに理由だけを伝える。
+        コマンドや Cog に個別のエラー処理があるときは、そちらに任せて何もしない。
 
         Args:
             interaction (discord.Interaction): 失敗したコマンドのインタラクション。
             error (app_commands.AppCommandError): コマンドで発生した例外。
         """
+        command = interaction.command
+        # 個別のエラー処理がユーザーに応答するため、ここでも送ると2通届く
+        if command is not None and command._has_any_error_handlers():
+            return
         # チェックで止められたのは利用者の操作によるもので、bot の不具合ではないため記録しない
         if not isinstance(error, app_commands.CheckFailure):
             await super().on_error(interaction, error)
@@ -113,6 +118,16 @@ class Bot(commands.Bot):
         for extension in find_extensions():
             await self.load_extension(extension)
         await self._sync_commands()
+
+    async def on_message(self, message: discord.Message) -> None:
+        """メッセージをテキストコマンドとして処理しない。
+
+        既定のままだと、bot へのメンションに英語のヘルプを返したり、ERROR ログを出したりする。
+        Cog に on_message のリスナーを書いた場合、そちらは通常どおり呼ばれる。
+
+        Args:
+            message (discord.Message): 受信したメッセージ。
+        """
 
     async def _sync_commands(self) -> None:
         """スラッシュコマンドを Discord に同期する。

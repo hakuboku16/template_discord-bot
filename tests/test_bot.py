@@ -1,3 +1,4 @@
+import asyncio
 import logging
 import sys
 from collections.abc import Iterator
@@ -7,6 +8,7 @@ from unittest.mock import AsyncMock, MagicMock
 import discord
 import pytest
 from discord import app_commands
+from discord.ext import commands
 
 import cogs
 from bot import (
@@ -178,6 +180,42 @@ async def test_on_error_uses_followup_after_response() -> None:
     interaction.response.send_message.assert_not_awaited()
 
 
+async def test_on_error_leaves_reply_to_command_error_handler() -> None:
+    """コマンドに個別のエラー処理があるとき、共通のメッセージを重ねて送らないことを確認する。"""
+
+    class HandlesOwnError(commands.Cog):
+        """自分でエラーに応答するコマンドを持つ Cog。"""
+
+        @app_commands.command(name="sample", description="sample")
+        async def sample(self, interaction: discord.Interaction) -> None:
+            """何もしないコマンド。
+
+            Args:
+                interaction (discord.Interaction): コマンド実行時のインタラクション。
+            """
+
+        @sample.error
+        async def sample_error(
+            self, interaction: discord.Interaction, error: app_commands.AppCommandError
+        ) -> None:
+            """sample コマンド専用のエラー処理。
+
+            Args:
+                interaction (discord.Interaction): 失敗したコマンドのインタラクション。
+                error (app_commands.AppCommandError): コマンドで発生した例外。
+            """
+
+    bot = Bot(dev_guild_id=None)
+    await bot.add_cog(HandlesOwnError())
+    interaction = _make_interaction(response_done=True)
+    interaction.command = bot.tree.get_command("sample")
+
+    await bot.tree.on_error(interaction, app_commands.AppCommandError("boom"))
+
+    interaction.followup.send.assert_not_awaited()
+    interaction.response.send_message.assert_not_awaited()
+
+
 async def test_on_error_ignores_failure_to_notify() -> None:
     """応答期限切れなどで通知を送れなくても、例外を外に出さないことを確認する。"""
     bot = Bot(dev_guild_id=None)
@@ -266,3 +304,30 @@ def test_error_message_for_check_failures(
         expected (str): ユーザーに返すはずのメッセージ。
     """
     assert error_message_for(error) == expected
+
+
+@pytest.mark.parametrize("text", ["こんにちは", "help"])
+async def test_ignores_messages_mentioning_bot(
+    text: str, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """bot へのメンション付きメッセージに返信せず、ERROR ログも出さないことを確認する。
+
+    discord.py の既定では、メンションに続く文字列がテキストコマンドとして処理される。
+
+    Args:
+        text (str): メンションに続けて送られる文字列。
+        monkeypatch (pytest.MonkeyPatch): ログイン済みの bot のユーザーを再現するための pytest フィクスチャ。
+        caplog (pytest.LogCaptureFixture): 出力されたログを確かめるための pytest フィクスチャ。
+    """
+    monkeypatch.setattr(Bot, "user", MagicMock(id=999))
+    message = MagicMock(content=f"<@999> {text}", attachments=[], guild=None)
+    message.author.bot = False
+    message.channel.send = AsyncMock()
+
+    async with Bot(dev_guild_id=None) as bot:
+        await bot.on_message(message)
+        # エラー時のログは別タスクで出るため、そのタスクに実行の順番を回す
+        await asyncio.sleep(0)
+
+    message.channel.send.assert_not_awaited()
+    assert not [record for record in caplog.records if record.levelno >= logging.ERROR]

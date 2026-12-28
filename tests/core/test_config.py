@@ -160,6 +160,23 @@ def test_validation_error_does_not_show_token(monkeypatch: pytest.MonkeyPatch) -
     assert "secret-token-value" not in str(exc_info.value)
 
 
+@pytest.mark.parametrize("name", ["DISCORD__DEV_GUILDID", "LOG__CONSOL_LEVEL"])
+def test_unknown_setting_name_raises(
+    name: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """設定名を書き間違えたとき、無視されずに ValidationError になることを確認する。
+
+    無視されると、開発用ギルドを指定したつもりで全サーバーに同期してしまう。
+
+    Args:
+        name (str): 書き間違えた環境変数の名前。
+        monkeypatch (pytest.MonkeyPatch): 環境変数を一時的に差し替えるための pytest フィクスチャ。
+    """
+    monkeypatch.setenv(name, "123")
+    with pytest.raises(ValidationError, match=name.split("__")[1].lower()):
+        BaseAppSettings()
+
+
 def test_dev_guild_id_defaults_to_none(monkeypatch: pytest.MonkeyPatch) -> None:
     """dev_guild_id の既定値が None であることを確認する。
 

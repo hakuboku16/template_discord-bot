@@ -1,0 +1,24 @@
+name: CI
+
+# pull_request も加えると、PR を出しているブランチへの push で同じテストが二重に実行される
+on: push
+
+# リポジトリの設定によっては、既定で GITHUB_TOKEN に書き込み権限が付く
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    # 既定は 6 時間のため、非同期のテストが止まらなくなると無料枠を使い切る
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          # Dockerfile と違うバージョンにすると、本番で動かない変更を見逃す
+          python-version: "3.13"
+      - run: pip install -r requirements-dev.txt
+      - run: ruff check .
+      - run: ruff format --check .
+      - run: pytest

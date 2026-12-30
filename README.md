@@ -17,6 +17,8 @@ Discord bot のテンプレートです。discord.py によるスラッシュコ
 - [特権インテントの追加](#特権インテントの追加)
 - [データの保存](#データの保存)
 - [テストの実行](#テストの実行)
+  - [コードの検査と整形](#コードの検査と整形)
+  - [GitHub での自動チェック](#github-での自動チェック)
 - [開発時の環境切り替え](#開発時の環境切り替え)
 - [補足](#補足)
   - [git設定](#git設定)
@@ -35,6 +37,7 @@ Discord bot のテンプレートです。discord.py によるスラッシュコ
 
 ```text
 .
+├── .github/             # GitHub での自動チェックの設定
 ├── src/
 │   ├── main.py          # エントリーポイント
 │   ├── bot.py           # Bot 本体(Cog の自動読み込みと同期)
@@ -256,6 +259,24 @@ pytest
 # 特定のテストファイルのみ実行
 pytest tests/core/test_config.py
 ```
+
+### コードの検査と整形
+
+ruff(Python のコードの問題を見つけ、書式をそろえるツール)を使用します。
+
+```bash
+# 問題を検出
+ruff check .
+
+# 書式をそろえる
+ruff format .
+```
+
+### GitHub での自動チェック
+
+GitHub に push すると、GitHub Actions(GitHub 上でコマンドを自動実行する機能)が `ruff check .`、`ruff format --check .`、`pytest` を実行します。このテンプレートから作ったリポジトリでも、設定なしで動きます。結果はリポジトリの「Actions」タブで確認できます。テストは Discord に接続しないため、トークンの登録は不要です。
+
+`Dockerfile` の Python のバージョンを変えるときは、`.github/workflows/ci.yml` の `python-version` もそろえてください。
 
 ## 開発時の環境切り替え
 

@@ -184,6 +184,21 @@ async def test_setup_hook_registers_and_syncs_commands(cogs_dir: Path) -> None:
     bot.tree.sync.assert_awaited_once_with()
 
 
+async def test_has_started_becomes_true_on_ready() -> None:
+    """接続が完了するまで has_started が False で、完了すると True になることを確認する。
+
+    main はこの値で、起動の失敗(再起動しない)と稼働中の異常終了(再起動する)を区別する。
+    """
+    async with Bot(dev_guild_id=None) as bot:
+        assert bot.has_started is False
+
+        bot.dispatch("ready")
+        # on_ready は別タスクで動くため、そのタスクに実行の順番を回す
+        await asyncio.sleep(0)
+
+        assert bot.has_started is True
+
+
 async def test_on_error_notifies_user_with_ephemeral_message() -> None:
     """未応答のコマンドが失敗したとき、本人にだけ見えるメッセージで知らせることを確認する。"""
     bot = Bot(dev_guild_id=None)
@@ -256,6 +271,27 @@ async def test_on_error_ignores_failure_to_notify() -> None:
     )
 
     await bot.tree.on_error(interaction, app_commands.AppCommandError("boom"))
+
+
+async def test_on_error_logs_unexpected_error(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """チェック以外の例外で失敗したとき、原因の例外が ERROR ログに1件だけ残ることを確認する。
+
+    ログに出ないと、ユーザーに失敗を知らせるだけで、原因を追えない。
+
+    Args:
+        caplog (pytest.LogCaptureFixture): 出力されたログを確かめるための pytest フィクスチャ。
+    """
+    bot = Bot(dev_guild_id=None)
+    interaction = _make_interaction(response_done=False)
+    error = app_commands.AppCommandError("boom")
+
+    await bot.tree.on_error(interaction, error)
+
+    errors = [record for record in caplog.records if record.levelno >= logging.ERROR]
+    assert [record.exc_info[1] for record in errors if record.exc_info] == [error]
+    assert len(errors) == 1
 
 
 async def test_on_error_tells_cooldown_seconds_without_error_log(

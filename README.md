@@ -14,6 +14,7 @@ Discord bot のテンプレートです。discord.py によるスラッシュコ
 - [実行方法](#実行方法)
   - [Docker で起動する場合](#docker-で起動する場合)
 - [スラッシュコマンドの追加](#スラッシュコマンドの追加)
+  - [開発用ギルドのコマンドの削除](#開発用ギルドのコマンドの削除)
 - [特権インテントの追加](#特権インテントの追加)
 - [データの保存](#データの保存)
 - [テストの実行](#テストの実行)
@@ -202,11 +203,19 @@ rootless Docker(root 権限なしで動かす Docker)では、コンテナの UI
 docker compose up -d --build
 ```
 
-`src/` はイメージにコピーされるため、コードを変更したときも同じコマンドでビルドし直してください。bot が停止した場合は自動で再起動されます。トークンの間違いなどで起動に失敗したときも再起動を繰り返すため、初回は `docker compose logs` で起動できたことを確認してください。ログは `logs/` に出力され、時刻は `docker-compose.yml` の `TZ` で日本時間にしています。ログファイルは 10MB ごとに切り替わり、古いものは5つまで残ります。`docker compose logs` で見られるログは、10MB × 3 ファイルまで保持します。
+`src/` はイメージにコピーされるため、コードを変更したときも同じコマンドでビルドし直してください。ログは `logs/` に出力され、時刻は `docker-compose.yml` の `TZ` で日本時間にしています。ログファイルは 10MB ごとに切り替わり、古いものは5つまで残ります。`docker compose logs` で見られるログは、10MB × 3 ファイルまで保持します。
+
+**停止したときの動き**
+- トークンの間違いや設定の誤りなどで起動に失敗したときは、エラーをログに出して止まり、再起動しません。`docker compose logs` で原因を確認し、直してから `docker compose up -d --build` で起動し直してください。
+- インターネットに接続できない、Discord 側で障害が起きているなど、通信の問題で起動できないときは、つながるまで最長1分の間隔で再起動を繰り返します。
+- 一度起動した後に異常終了したときと、PC や Docker を再起動したときは、自動で起動し直します。
+- bot を止めたままにするときは `docker compose down` を使ってください。`docker compose stop` で止めた bot は、PC や Docker を再起動すると動き出します。
+
+再起動しない失敗では、Docker に再起動させないために、エラーでも終了コードを 0 にしています(`src/main.py`)。
 
 常時稼働させる場合は、`.env` を次のようにしてください。`.env.example` をコピーしたままだと、開発用の設定(コンソールに DEBUG ログを出す)で動きます。
 - `APP_ENV` を `production` にする。
-- `DISCORD__DEV_GUILD_ID` を消すかコメントアウトする。設定したままだと、そのギルドにしかコマンドが同期されません。
+- `DISCORD__DEV_GUILD_ID` を消すかコメントアウトする。設定したままだと、そのギルドにしかコマンドが同期されません。開発に使った bot アプリをそのまま本番でも使う場合は、消す前に[開発用ギルドのコマンドを削除](#開発用ギルドのコマンドの削除)してください。
 
 ## スラッシュコマンドの追加
 
@@ -223,6 +232,32 @@ bot はスラッシュコマンド専用で、`!ping` やメンションで呼�
 
 **注意**  
 1つの bot アプリを本番(全サーバーへの同期)と開発(ギルドへの同期)の両方で使うと、開発用ギルドではコマンドが2重に表示されます。開発用には、本番とは別の bot アプリを作成することを勧めます。
+
+### 開発用ギルドのコマンドの削除
+
+開発用ギルドに同期したコマンドは、`DISCORD__DEV_GUILD_ID` を消して全サーバーへの同期に切り替えても、Discord 側に残ります。残ったままだとコマンドが2重に表示され、後からコードで消したコマンドも表示され続けます。
+
+削除するには、`.env` に `DISCORD__DEV_GUILD_ID` を残した状態で、仮想環境を有効にして次のコマンドを実行します。空のコマンド一覧をそのギルドに同期する処理で、全サーバーに同期したコマンドは消えません。
+
+```bash
+python -c "
+import asyncio, sys
+sys.path.insert(0, 'src')
+import discord
+from core.config import settings
+
+async def main():
+    guild = discord.Object(id=settings.discord.dev_guild_id)
+    async with discord.Client(intents=discord.Intents.none()) as client:
+        await client.login(settings.discord.token.get_secret_value())
+        await discord.app_commands.CommandTree(client).sync(guild=guild)
+
+asyncio.run(main())
+print('deleted')
+"
+```
+
+`deleted` と表示されたら、`DISCORD__DEV_GUILD_ID` を消すかコメントアウトしてください。設定したまま bot を起動すると、コマンドがもう一度そのギルドに同期されます。
 
 ## 特権インテントの追加
 
@@ -242,7 +277,7 @@ bot はスラッシュコマンド専用で、`!ping` やメンションで呼�
 3. bot を起動し、ログに `PrivilegedIntentsRequired` が出ていないことを確認する。
 
 **注意**  
-1 を忘れると、bot は接続するたびに `PrivilegedIntentsRequired` で停止し、Docker では再起動を繰り返します。Discord は[接続の開始を24時間に1000回までに制限](https://docs.discord.com/developers/events/gateway)していて、超えるとトークンがリセットされます。このエラーが出たら、すぐに `docker compose down` で止めてから直してください。
+1 を忘れると、bot は `PrivilegedIntentsRequired` を出して停止します。1 を済ませてから起動し直してください。`docker-compose.yml` の `restart` を `always` や `unless-stopped` に変えると、このエラーでも再起動を繰り返します。Discord は[接続の開始を24時間に1000回までに制限](https://docs.discord.com/developers/events/gateway)していて、超えるとトークンがリセットされるため、変えないでください。
 
 ## データの保存
 

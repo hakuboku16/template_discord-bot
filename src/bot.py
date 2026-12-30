@@ -107,6 +107,9 @@ class Bot(commands.Bot):
             tree_cls=BotCommandTree,
         )
         self.dev_guild_id = dev_guild_id
+        # 起動の失敗と稼働中の異常終了を main が区別するために使う
+        # discord.py の is_ready() は終了処理で False に戻るため、bot.run() が終わった後の判定には使えない
+        self.has_started = False
 
     async def setup_hook(self) -> None:
         """ログイン後、接続前に cogs を読み込み、コマンドを同期する。
@@ -118,6 +121,13 @@ class Bot(commands.Bot):
         for extension in find_extensions():
             await self.load_extension(extension)
         await self._sync_commands()
+
+    async def on_ready(self) -> None:
+        """接続が完了したことを記録する。
+
+        再接続のたびに呼ばれることがある。Cog に on_ready のリスナーを書いた場合、そちらも通常どおり呼ばれる。
+        """
+        self.has_started = True
 
     async def on_message(self, message: discord.Message) -> None:
         """メッセージをテキストコマンドとして処理しない。

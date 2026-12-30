@@ -5,7 +5,9 @@ services:
     environment:
       # 未設定だとコンテナは UTC になり、ログの時刻が日本時間とずれる
       TZ: Asia/Tokyo
-    restart: unless-stopped
+    # unless-stopped だと、起動できないときも再起動を繰り返し、Discord の接続回数の上限を超える
+    # どの終了で再起動するかは、src/main.py の終了コードで決まる
+    restart: on-failure
     # discord.py は SIGTERM を処理しないため、Ctrl+C と同じ SIGINT で止めて終了処理を走らせる
     stop_signal: SIGINT
     volumes:

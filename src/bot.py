@@ -59,6 +59,30 @@ def error_message_for(error: app_commands.AppCommandError) -> str:
     return ERROR_MESSAGE
 
 
+async def _delete_thinking_message(interaction: discord.Interaction) -> None:
+    """defer で出した「考え中」の表示が残っていれば消す。
+
+    Args:
+        interaction (discord.Interaction): 応答済みのインタラクション。
+
+    Raises:
+        discord.HTTPException: 表示の取得や削除に失敗したとき。すでに消えていたときは含まない。
+    """
+    if (
+        interaction.response.type
+        is not discord.InteractionResponseType.deferred_channel_message
+    ):
+        return
+    try:
+        original = await interaction.original_response()
+        # response.type は結果を送った後も defer のままのため、確かめずに消すと、届いた結果まで消える
+        if original.flags.loading:
+            await interaction.delete_original_response()
+    except discord.NotFound:
+        # コマンドが自分で消していることがある。その場合も、失敗を知らせるメッセージは送る
+        pass
+
+
 class BotCommandTree(app_commands.CommandTree):
     """コマンドが失敗したことを、実行したユーザーに知らせる CommandTree。"""
 
@@ -84,6 +108,8 @@ class BotCommandTree(app_commands.CommandTree):
         message = error_message_for(error)
         try:
             if interaction.response.is_done():
+                # 「考え中」の表示が残っていると、followup はその書き換えになり、ephemeral が無視される
+                await _delete_thinking_message(interaction)
                 await interaction.followup.send(message, ephemeral=True)
             else:
                 await interaction.response.send_message(message, ephemeral=True)

@@ -3,7 +3,7 @@ import logging
 import sys
 from collections.abc import Iterator
 from pathlib import Path
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock, MagicMock, call
 
 import discord
 import pytest
@@ -14,6 +14,7 @@ import cogs
 from bot import (
     BOT_MISSING_PERMISSION_MESSAGE,
     CHECK_FAILURE_MESSAGE,
+    ERROR_MESSAGE,
     MISSING_PERMISSION_MESSAGE,
     Bot,
     error_message_for,
@@ -92,6 +93,24 @@ def _make_interaction(*, response_done: bool) -> MagicMock:
     interaction.response.is_done.return_value = response_done
     interaction.response.send_message = AsyncMock()
     interaction.followup.send = AsyncMock()
+    return interaction
+
+
+def _make_deferred_interaction(*, loading: bool) -> MagicMock:
+    """defer した後の Interaction のモックを作る。
+
+    Args:
+        loading (bool): 「考え中」の表示が残っているかどうか。結果を送った後なら False。
+
+    Returns:
+        MagicMock: 最初の応答の取得と削除もモックにした Interaction。
+    """
+    interaction = _make_interaction(response_done=True)
+    interaction.response.type = discord.InteractionResponseType.deferred_channel_message
+    interaction.original_response = AsyncMock(
+        return_value=MagicMock(flags=discord.MessageFlags(loading=loading))
+    )
+    interaction.delete_original_response = AsyncMock()
     return interaction
 
 
@@ -224,6 +243,50 @@ async def test_on_error_uses_followup_after_response() -> None:
     interaction.followup.send.assert_awaited_once()
     assert interaction.followup.send.call_args.kwargs["ephemeral"] is True
     interaction.response.send_message.assert_not_awaited()
+
+
+async def test_on_error_deletes_thinking_message_before_followup() -> None:
+    """defer したまま失敗したとき、「考え中」の表示を消してから、本人にだけ知らせることを確認する。
+
+    表示が残っていると、followup はその表示の書き換えになり、ephemeral を付けても全員に見える。
+    """
+    bot = Bot(dev_guild_id=None)
+    interaction = _make_deferred_interaction(loading=True)
+
+    await bot.tree.on_error(interaction, app_commands.AppCommandError("boom"))
+
+    interaction.assert_has_calls(
+        [
+            call.delete_original_response(),
+            call.followup.send(ERROR_MESSAGE, ephemeral=True),
+        ]
+    )
+    interaction.delete_original_response.assert_awaited_once()
+    interaction.followup.send.assert_awaited_once()
+
+
+async def test_on_error_keeps_result_sent_after_defer() -> None:
+    """defer して結果を送った後に失敗したとき、その結果を消さずに知らせることを確認する。"""
+    bot = Bot(dev_guild_id=None)
+    interaction = _make_deferred_interaction(loading=False)
+
+    await bot.tree.on_error(interaction, app_commands.AppCommandError("boom"))
+
+    interaction.delete_original_response.assert_not_awaited()
+    interaction.followup.send.assert_awaited_once_with(ERROR_MESSAGE, ephemeral=True)
+
+
+async def test_on_error_notifies_even_if_thinking_message_is_gone() -> None:
+    """「考え中」の表示をコマンドが自分で消していても、失敗を知らせることを確認する。"""
+    bot = Bot(dev_guild_id=None)
+    interaction = _make_deferred_interaction(loading=True)
+    interaction.original_response.side_effect = discord.NotFound(
+        MagicMock(status=404, reason="Not Found"), "Unknown Message"
+    )
+
+    await bot.tree.on_error(interaction, app_commands.AppCommandError("boom"))
+
+    interaction.followup.send.assert_awaited_once_with(ERROR_MESSAGE, ephemeral=True)
 
 
 async def test_on_error_leaves_reply_to_command_error_handler() -> None:

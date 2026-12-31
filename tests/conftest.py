@@ -17,4 +17,4 @@ os.environ["DISCORD__TOKEN"] = "dummy-token"
 
 # settings は最初の import で一度だけ作られるため、.env のない場所で先に import し、開発者の .env を読ませない
 with tempfile.TemporaryDirectory() as empty_dir, contextlib.chdir(empty_dir):
-    import core.config  # noqa: F401
+    import core.config  # noqa: F401  # pyright: ignore[reportUnusedImport]

@@ -1,6 +1,7 @@
 import logging
 import os
 import runpy
+import socket
 import subprocess
 import sys
 from pathlib import Path
@@ -9,8 +10,10 @@ from unittest.mock import AsyncMock, MagicMock
 import aiohttp
 import discord
 import pytest
+from discord.ext import commands
 from discord.gateway import ReconnectWebSocket
 
+import cogs
 import main
 from bot import Bot
 from core.config import AppEnv, settings
@@ -158,6 +161,7 @@ def test_initial_connection_error_requests_restart(
     last = caplog.records[-1]
     assert last.levelno == logging.CRITICAL
     assert last.exc_info is not None
+    assert last.exc_info[1] is not None
     assert last.exc_info[1].__cause__ is error
 
 
@@ -227,6 +231,128 @@ def test_permanent_startup_error_stops_without_restart(
     logged = [record.exc_info[1] for record in caplog.records if record.exc_info]
     assert logged == [error]
     assert caplog.records[-1].levelno == logging.CRITICAL
+
+
+def _fail_cog_loading(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, error: Exception
+) -> None:
+    """Cog の読み込みが、指定した例外で失敗する状態にする。
+
+    例外を包む処理は discord.py の実物を通すため、一時ディレクトリに置いた Cog を実際に読み込ませる。
+
+    Args:
+        monkeypatch (pytest.MonkeyPatch): Cog の場所とログインを差し替えるための pytest フィクスチャ。
+        tmp_path (Path): Cog のファイルを置く一時ディレクトリ。
+        error (Exception): Cog の読み込み中に発生させる例外。
+    """
+
+    async def login(self: Bot, token: str) -> None:
+        """Discord と通信せずに setup_hook だけを呼ぶ、Client.login の代役。
+
+        Args:
+            self (Bot): 起動する Bot。
+            token (str): Discord bot のトークン。
+
+        Raises:
+            commands.ExtensionError: 拡張の読み込みに失敗したとき。
+        """
+        await self.setup_hook()
+
+    (tmp_path / "failing.py").write_text(
+        "from discord.ext import commands\n"
+        "\n"
+        "\n"
+        "async def setup(bot: commands.Bot) -> None:\n"
+        "    await bot.add_cog(commands.Cog())\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(cogs, "__path__", [str(tmp_path)])
+    monkeypatch.setattr(commands.Bot, "add_cog", AsyncMock(side_effect=error))
+    monkeypatch.setattr(discord.Client, "login", login)
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        aiohttp.ClientConnectionError("Cannot connect to host"),
+        TimeoutError(),
+        ConnectionRefusedError("Connection refused"),
+        socket.gaierror(socket.EAI_AGAIN, "Temporary failure in name resolution"),
+        discord.DiscordServerError(
+            MagicMock(status=503, reason="Service Unavailable"), "unavailable"
+        ),
+        discord.HTTPException(
+            MagicMock(status=429, reason="Too Many Requests"), "rate limited"
+        ),
+    ],
+    ids=[
+        "network",
+        "timeout",
+        "connection_refused",
+        "name_resolution",
+        "discord_server_error",
+        "rate_limited",
+    ],
+)
+def test_temporary_error_in_cog_requests_restart(
+    error: Exception,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Cog の読み込みが一時的な理由で失敗したとき、元の例外がログに残り、再起動される終了コードが返ることを確認する。
+
+    discord.py は元の例外を ExtensionFailed で包むため、包んだ例外だけを見ると、コードの不具合と区別できない。
+
+    Args:
+        error (Exception): Cog の読み込み中に発生する例外。
+        monkeypatch (pytest.MonkeyPatch): Cog の読み込みを失敗させるための pytest フィクスチャ。
+        tmp_path (Path): Cog のファイルを置く一時ディレクトリ。
+        caplog (pytest.LogCaptureFixture): 出力されたログを確かめるための pytest フィクスチャ。
+    """
+    _fail_cog_loading(monkeypatch, tmp_path, error)
+
+    exit_code = main.main()
+
+    assert exit_code == main.EXIT_RESTART
+    last = caplog.records[-1]
+    assert last.levelno == logging.CRITICAL
+    assert last.exc_info is not None
+    assert last.exc_info[1] is not None
+    assert last.exc_info[1].__cause__ is error
+
+
+@pytest.mark.parametrize(
+    "error",
+    [RuntimeError("boom"), PermissionError("Permission denied")],
+    ids=["bug_in_cog", "permission_error"],
+)
+def test_permanent_error_in_cog_stops_without_restart(
+    error: Exception,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Cog の読み込みが再起動しても直らない理由で失敗したとき、元の例外がログに残り、再起動されない終了コードが返ることを確認する。
+
+    PermissionError は OSError のサブクラスのため、通信エラーを OSError でまとめて判定すると、再起動を繰り返してしまう。
+
+    Args:
+        error (Exception): Cog の読み込み中に発生する例外。
+        monkeypatch (pytest.MonkeyPatch): Cog の読み込みを失敗させるための pytest フィクスチャ。
+        tmp_path (Path): Cog のファイルを置く一時ディレクトリ。
+        caplog (pytest.LogCaptureFixture): 出力されたログを確かめるための pytest フィクスチャ。
+    """
+    _fail_cog_loading(monkeypatch, tmp_path, error)
+
+    exit_code = main.main()
+
+    assert exit_code == main.EXIT_STOP
+    last = caplog.records[-1]
+    assert last.levelno == logging.CRITICAL
+    assert last.exc_info is not None
+    assert last.exc_info[1] is not None
+    assert last.exc_info[1].__cause__ is error
 
 
 def test_crash_after_ready_requests_restart(

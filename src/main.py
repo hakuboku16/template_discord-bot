@@ -19,7 +19,8 @@ def main() -> int:
 
     Returns:
         int: プロセスの終了コード。再起動しても直らない理由で起動に失敗したときは EXIT_STOP、
-            ログイン前や最初の接続での一時的な通信エラーなど、それ以外は EXIT_RESTART。
+            ログイン前や最初の接続での一時的な通信エラー、一時的なアクセス拒否(HTTP 429)など、
+            それ以外は EXIT_RESTART。
     """
     try:
         # 設定の誤りは import の時点で例外になるため、ファイルの先頭で import すると捕まえられない
@@ -48,9 +49,13 @@ def main() -> int:
         # 再起動を繰り返しても接続回数の上限には数えられない
         logger.critical("could not reach discord before connecting", exc_info=True)
         return EXIT_RESTART
-    except Exception:
+    except Exception as error:
         # ここで記録しないと標準エラー出力にしか出ず、ログファイルから原因を追えない
         logger.critical("bot stopped by an unhandled error", exc_info=True)
+        # Discord の手前の Cloudflare が返す 429 は、discord.py が再試行せずに例外にするが、時間がたてば直る
+        # 出るのは接続より前のログインとコマンドの同期のときで、再起動を繰り返しても接続回数の上限には数えられない
+        if isinstance(error, discord.HTTPException) and error.status == 429:
+            return EXIT_RESTART
         return EXIT_RESTART if bot.has_started else EXIT_STOP
     # PC の終了時にも SIGINT でここに来るため、0 を返すと PC の再起動後に復帰しない
     return EXIT_RESTART

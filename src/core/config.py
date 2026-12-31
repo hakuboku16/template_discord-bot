@@ -56,9 +56,11 @@ class LogConfig(BaseModel):
             return None
         # テスト版のアプリで発行した URL は ptb.discord.com などになるため、ホスト名は確認しない
         # 空白を含む URL を通すと、送信に失敗したときのログに URL が出て、秘密情報が漏れる
-        if not re.fullmatch(r"https://\S+/api/webhooks/\S+", value.get_secret_value()):
+        if not re.fullmatch(
+            r"https://\S+/api/webhooks/\d+/\S+", value.get_secret_value()
+        ):
             raise ValueError(
-                "must be a Discord webhook URL (https://.../api/webhooks/...)"
+                "must be a Discord webhook URL (https://.../api/webhooks/<ID>/<token>)"
             )
         return value
 

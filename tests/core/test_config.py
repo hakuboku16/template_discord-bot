@@ -239,8 +239,9 @@ def test_error_webhook_url_is_loaded(
         "https://discord.com/channels/1/secret-token",
         "http://discord.com/api/webhooks/1/secret-token",
         "https://discord.com/api/webhooks/1/secret-token extra",
+        "https://discord.com/api/webhooks/123456",
     ],
-    ids=["channel_url", "not_https", "contains_space"],
+    ids=["channel_url", "not_https", "contains_space", "missing_token"],
 )
 def test_invalid_error_webhook_url_raises(
     url: str, monkeypatch: pytest.MonkeyPatch

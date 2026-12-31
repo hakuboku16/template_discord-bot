@@ -91,15 +91,18 @@ def test_invalid_settings_stop_without_restart(tmp_path: Path) -> None:
         discord.DiscordServerError(
             MagicMock(status=503, reason="Service Unavailable"), "unavailable"
         ),
+        discord.HTTPException(
+            MagicMock(status=429, reason="Too Many Requests"), "rate limited"
+        ),
     ],
-    ids=["network", "timeout", "discord_server_error"],
+    ids=["network", "timeout", "discord_server_error", "rate_limited"],
 )
 def test_temporary_login_error_requests_restart(
     error: Exception,
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """ログイン前の一時的な通信エラーのとき、例外がログに残り、再起動される終了コードが返ることを確認する。
+    """ログインが一時的な理由で失敗したとき、例外がログに残り、再起動される終了コードが返ることを確認する。
 
     止めてしまうと、停電などの後にネットワークより先に起動しただけで、手動で起動するまで復帰しない。
 
@@ -191,9 +194,6 @@ def test_attribute_error_after_connecting_is_not_initial_connection_error(
         discord.LoginFailure("Improper token has been passed."),
         discord.PrivilegedIntentsRequired(None),
         discord.Forbidden(MagicMock(status=403, reason="Forbidden"), "Missing Access"),
-        discord.HTTPException(
-            MagicMock(status=429, reason="Too Many Requests"), "rate limited"
-        ),
         PermissionError("Permission denied"),
         AttributeError("'NoneType' object has no attribute 'sequence'"),
     ],
@@ -201,7 +201,6 @@ def test_attribute_error_after_connecting_is_not_initial_connection_error(
         "invalid_token",
         "privileged_intents",
         "forbidden",
-        "rate_limited",
         "permission_error",
         "bug_in_cog",
     ],

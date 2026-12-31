@@ -214,6 +214,52 @@ def test_log_dir_path_can_be_disabled_by_env_file() -> None:
     assert BaseAppSettings().log.dir_path is None
 
 
+@pytest.mark.parametrize("host", ["discord.com", "ptb.discord.com"])
+def test_error_webhook_url_is_loaded(
+    host: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """環境変数に書いた Webhook の URL を読み込めることを確認する。
+
+    テスト版のアプリで発行した URL は、ホスト名が ptb.discord.com などになる。
+
+    Args:
+        host (str): Webhook の URL のホスト名。
+        monkeypatch (pytest.MonkeyPatch): 環境変数を一時的に差し替えるための pytest フィクスチャ。
+    """
+    url = f"https://{host}/api/webhooks/1/secret-token"
+    monkeypatch.setenv("LOG__ERROR_WEBHOOK_URL", url)
+    loaded = BaseAppSettings().log.error_webhook_url
+    assert loaded is not None
+    assert loaded.get_secret_value() == url
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://discord.com/channels/1/secret-token",
+        "http://discord.com/api/webhooks/1/secret-token",
+        "https://discord.com/api/webhooks/1/secret-token extra",
+    ],
+    ids=["channel_url", "not_https", "contains_space"],
+)
+def test_invalid_error_webhook_url_raises(
+    url: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Webhook ではない URL を指定すると、URL を表示せずに ValidationError になることを確認する。
+
+    通してしまうと、最初のエラーが起きるまで、通知が届かないことに気づけない。
+
+    Args:
+        url (str): 間違えて指定した URL。
+        monkeypatch (pytest.MonkeyPatch): 環境変数を一時的に差し替えるための pytest フィクスチャ。
+    """
+    monkeypatch.setenv("LOG__ERROR_WEBHOOK_URL", url)
+    with pytest.raises(ValidationError, match="error_webhook_url") as exc_info:
+        BaseAppSettings()
+    assert "must be a Discord webhook URL" in str(exc_info.value)
+    assert "secret-token" not in str(exc_info.value)
+
+
 def test_missing_token_raises(monkeypatch: pytest.MonkeyPatch) -> None:
     """DISCORD__TOKEN がないと ValidationError になることを確認する。
 

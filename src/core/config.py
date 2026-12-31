@@ -1,8 +1,9 @@
+import re
 from enum import Enum
 from pathlib import Path
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, SecretStr
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -33,6 +34,33 @@ class LogConfig(BaseModel):
     # どちらかが 0 だと RotatingFileHandler はファイルを切り替えず、際限なく大きくなる
     max_bytes: int = Field(default=10 * 1024 * 1024, ge=1)
     backup_count: int = Field(default=5, ge=1)
+    error_webhook_url: SecretStr | None = None
+
+    @field_validator("error_webhook_url")
+    @classmethod
+    def _check_error_webhook_url(cls, value: SecretStr | None) -> SecretStr | None:
+        """Discord の Webhook の URL であることを確認する。
+
+        チャンネルの URL などを貼り間違えると、最初のエラーが起きるまで、通知が届かないことに気づけない。
+
+        Args:
+            value (SecretStr | None): 設定された URL。
+
+        Returns:
+            SecretStr | None: 受け取った値そのまま。
+
+        Raises:
+            ValueError: Webhook の URL の形ではないとき。
+        """
+        if value is None:
+            return None
+        # テスト版のアプリで発行した URL は ptb.discord.com などになるため、ホスト名は確認しない
+        # 空白を含む URL を通すと、送信に失敗したときのログに URL が出て、秘密情報が漏れる
+        if not re.fullmatch(r"https://\S+/api/webhooks/\S+", value.get_secret_value()):
+            raise ValueError(
+                "must be a Discord webhook URL (https://.../api/webhooks/...)"
+            )
+        return value
 
 
 class ProdLogConfig(LogConfig):

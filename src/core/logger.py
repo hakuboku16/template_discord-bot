@@ -1,9 +1,41 @@
+import atexit
 import logging
-from logging.handlers import RotatingFileHandler
+import queue
+from logging.handlers import QueueHandler, QueueListener, RotatingFileHandler
+
+from pydantic import SecretStr
 
 from core.config import LogConfig
+from core.webhook_handler import DiscordWebhookHandler, is_not_temporary_disconnect
 
 _configured: bool = False
+
+
+def _add_webhook_handler(
+    logger: logging.Logger, url: SecretStr, formatter: logging.Formatter
+) -> None:
+    """ERROR 以上のログを Discord の Webhook に送るハンドラを付ける。
+
+    Args:
+        logger (logging.Logger): ハンドラを付けるロガー。
+        url (SecretStr): 送信先の Webhook の URL。
+        formatter (logging.Formatter): ログの書式。
+    """
+    # ログはイベントループの中で出力されるため、直接送ると、送信が終わるまで bot 全体が止まる
+    log_queue: queue.SimpleQueue[logging.LogRecord] = queue.SimpleQueue()
+    queue_handler = QueueHandler(log_queue)
+    queue_handler.setLevel(logging.ERROR)
+    queue_handler.setFormatter(formatter)
+    queue_handler.addFilter(is_not_temporary_disconnect)
+
+    # QueueHandler がトレースバックまで整形して渡すため、ここにも formatter を付けると書式が二重になる
+    webhook_handler = DiscordWebhookHandler(url.get_secret_value())
+    listener = QueueListener(log_queue, webhook_handler)
+    listener.start()
+    # 送信用のスレッドはプロセスの終了を待たせないため、待たないと起動失敗のログが送られる前に終わる
+    atexit.register(listener.stop)
+
+    logger.addHandler(queue_handler)
 
 
 def setup_logger(log_config: LogConfig) -> None:
@@ -36,6 +68,10 @@ def setup_logger(log_config: LogConfig) -> None:
     console_handler.setFormatter(formatter)
 
     logger.addHandler(console_handler)
+
+    # ログフォルダを作れずに起動に失敗したときも通知するため、フォルダの作成より前に付ける
+    if log_config.error_webhook_url is not None:
+        _add_webhook_handler(logger, log_config.error_webhook_url, formatter)
 
     log_dir_path = log_config.dir_path
     if log_dir_path is None:

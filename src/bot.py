@@ -92,6 +92,10 @@ class BotCommandTree(app_commands.CommandTree):
             logger.warning("failed to send error message", exc_info=True)
 
 
+class InitialConnectionError(Exception):
+    """ログイン後、Discord への最初の接続に失敗したことを表す例外。"""
+
+
 class Bot(commands.Bot):
     """スラッシュコマンドを cogs から自動で読み込む Discord bot。"""
 
@@ -121,6 +125,26 @@ class Bot(commands.Bot):
         for extension in find_extensions():
             await self.load_extension(extension)
         await self._sync_commands()
+
+    async def connect(self, *, reconnect: bool = True) -> None:
+        """Discord に接続し、切断されるまでイベントを受け取り続ける。
+
+        Args:
+            reconnect (bool): 通信が切れたときに再接続するかどうか。
+
+        Raises:
+            InitialConnectionError: 最初の接続に失敗したとき。元の例外は __cause__ に入る。
+        """
+        try:
+            await super().connect(reconnect=reconnect)
+        except AttributeError as error:
+            # discord.py は再接続の準備で、最初の接続に成功するまで None の self.ws を読む
+            # 元の通信エラーが AttributeError に変わり、main がコードの不具合と区別できないため、ここで変換する
+            if self.ws is None and error.__context__ is not None:
+                raise InitialConnectionError(
+                    "could not establish the initial connection to discord"
+                ) from error.__context__
+            raise
 
     async def on_ready(self) -> None:
         """接続が完了したことを記録する。

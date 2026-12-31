@@ -19,11 +19,11 @@ def main() -> int:
 
     Returns:
         int: プロセスの終了コード。再起動しても直らない理由で起動に失敗したときは EXIT_STOP、
-            ログイン前の一時的な通信エラーなど、それ以外は EXIT_RESTART。
+            ログイン前や最初の接続での一時的な通信エラーなど、それ以外は EXIT_RESTART。
     """
     try:
         # 設定の誤りは import の時点で例外になるため、ファイルの先頭で import すると捕まえられない
-        from bot import Bot
+        from bot import Bot, InitialConnectionError
         from core.config import settings
         from core.logger import setup_logger
 
@@ -37,9 +37,14 @@ def main() -> int:
     try:
         # discord.py の既定ハンドラを無効にしないと、自前のハンドラと合わせてログが2回出る
         bot.run(settings.discord.token.get_secret_value(), log_handler=None)
-    except (aiohttp.ClientError, TimeoutError, discord.DiscordServerError):
+    except (
+        aiohttp.ClientError,
+        TimeoutError,
+        discord.DiscordServerError,
+        InitialConnectionError,
+    ):
         # 時間がたてば直る失敗のため、止めると停電などの後に、手動で起動するまで復帰しない
-        # 接続を始めた後の通信エラーは discord.py が再接続するため、ここに来るのは接続を始める前だけで、
+        # 一度接続した後の通信エラーは discord.py が再接続するため、ここに来るのは最初の接続に成功する前だけで、
         # 再起動を繰り返しても接続回数の上限には数えられない
         logger.critical("could not reach discord before connecting", exc_info=True)
         return EXIT_RESTART

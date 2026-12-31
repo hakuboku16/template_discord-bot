@@ -9,6 +9,7 @@ from unittest.mock import AsyncMock, MagicMock
 import aiohttp
 import discord
 import pytest
+from discord.gateway import ReconnectWebSocket
 
 import main
 from bot import Bot
@@ -120,6 +121,73 @@ def test_temporary_login_error_requests_restart(
 @pytest.mark.parametrize(
     "error",
     [
+        OSError("Network is unreachable"),
+        ConnectionResetError(10054, "Connection reset by peer"),
+        aiohttp.ClientConnectionError("Cannot connect to host"),
+        TimeoutError(),
+        ReconnectWebSocket(None),
+    ],
+    ids=["os_error", "connection_reset", "network", "timeout", "reconnect_request"],
+)
+def test_initial_connection_error_requests_restart(
+    error: Exception,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """ログイン後の最初の接続に失敗したとき、元の例外がログに残り、再起動される終了コードが返ることを確認する。
+
+    discord.py は元の例外を AttributeError に変えるため、実際の connect() に失敗させる。
+
+    Args:
+        error (Exception): 最初の接続で発生する例外。
+        monkeypatch (pytest.MonkeyPatch): 接続と再接続の待ち時間を差し替えるための pytest フィクスチャ。
+        caplog (pytest.LogCaptureFixture): 出力されたログを確かめるための pytest フィクスチャ。
+    """
+    monkeypatch.setattr(discord.Client, "login", AsyncMock())
+    monkeypatch.setattr(
+        "discord.client.DiscordWebSocket.from_client", AsyncMock(side_effect=error)
+    )
+    monkeypatch.setattr("discord.client.ExponentialBackoff.delay", lambda self: 0)
+
+    exit_code = main.main()
+
+    assert exit_code == main.EXIT_RESTART
+    last = caplog.records[-1]
+    assert last.levelno == logging.CRITICAL
+    assert last.exc_info is not None
+    assert last.exc_info[1].__cause__ is error
+
+
+def test_attribute_error_after_connecting_is_not_initial_connection_error(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """最初の接続に成功した後の AttributeError が、最初の接続の失敗として扱われないことを確認する。
+
+    コードの不具合が通信エラーとして記録されると、原因を追えない。
+
+    Args:
+        monkeypatch (pytest.MonkeyPatch): 接続を差し替えるための pytest フィクスチャ。
+        caplog (pytest.LogCaptureFixture): 出力されたログを確かめるための pytest フィクスチャ。
+    """
+    error = AttributeError("boom")
+    # 元の例外がないと、接続に成功したかどうかを見ていない実装でも通ってしまう
+    error.__context__ = OSError("lost")
+    connected = MagicMock(open=False, poll_event=AsyncMock(side_effect=error))
+    monkeypatch.setattr(discord.Client, "login", AsyncMock())
+    monkeypatch.setattr(
+        "discord.client.DiscordWebSocket.from_client", AsyncMock(return_value=connected)
+    )
+
+    exit_code = main.main()
+
+    assert exit_code == main.EXIT_STOP
+    logged = [record.exc_info[1] for record in caplog.records if record.exc_info]
+    assert logged == [error]
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
         discord.LoginFailure("Improper token has been passed."),
         discord.PrivilegedIntentsRequired(None),
         discord.Forbidden(MagicMock(status=403, reason="Forbidden"), "Missing Access"),
@@ -127,6 +195,7 @@ def test_temporary_login_error_requests_restart(
             MagicMock(status=429, reason="Too Many Requests"), "rate limited"
         ),
         PermissionError("Permission denied"),
+        AttributeError("'NoneType' object has no attribute 'sequence'"),
     ],
     ids=[
         "invalid_token",
@@ -134,6 +203,7 @@ def test_temporary_login_error_requests_restart(
         "forbidden",
         "rate_limited",
         "permission_error",
+        "bug_in_cog",
     ],
 )
 def test_permanent_startup_error_stops_without_restart(
